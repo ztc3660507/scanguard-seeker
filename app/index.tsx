@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import { type ComponentRef, useEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Pressable,
@@ -10,12 +10,23 @@ import {
   View,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { BlurTargetView } from 'expo-blur'
 import * as Haptics from 'expo-haptics'
+import { LinearGradient } from 'expo-linear-gradient'
+import { SymbolView } from 'expo-symbols'
 import * as WebBrowser from 'expo-web-browser'
 import { LAMPORTS_PER_SOL, TransactionMessage, VersionedTransaction } from '@solana/web3.js'
 import { createMemoInstruction } from '@solana/spl-memo'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
 import { useNetwork } from '@/features/network/use-network'
+import {
+  FloatingGlassTabBar,
+  glassColors,
+  GlassReticle,
+  LiquidBackground,
+  LiquidGlassButton,
+  LiquidGlassCard,
+} from '@/components/liquid-glass'
 import { QrScannerModal } from '@/components/qr-scanner-modal'
 import { ScanResultCard } from '@/components/scan-result-card'
 import {
@@ -50,6 +61,7 @@ const QUICK_FALLBACK_TOKENS = [
 export default function HomeScreen() {
   const { account, connect, disconnect, connection, signMessage, signAndSendTransactions } = useMobileWallet()
   const { networks, selectedNetwork, setSelectedNetwork } = useNetwork()
+  const tabBackdrop = useRef<ComponentRef<typeof BlurTargetView>>(null)
 
   const [tab, setTab] = useState<TabId>('scan')
   const [scannerOpen, setScannerOpen] = useState(false)
@@ -154,7 +166,7 @@ export default function HomeScreen() {
     setAlerts(next)
     await fireLocalAlertNotification(
       `ScanGuard Alert Armed: ${res.symbol}`,
-      `You'll be notified if ${res.symbol} drops below ${formatTokenPrice(target)} (now ${formatTokenPrice(res.priceUsd)}). Data by CoinGecko API.`
+      `You'll be notified if ${res.symbol} drops below ${formatTokenPrice(target)} (now ${formatTokenPrice(res.priceUsd)}). Data by CoinGecko API.`,
     ).catch(() => {})
   }
 
@@ -174,7 +186,7 @@ export default function HomeScreen() {
           hitCount++
           await fireLocalAlertNotification(
             `ScanGuard Alert Triggered: ${rule.symbol}`,
-            `${rule.symbol} is now ${formatTokenPrice(res.priceUsd)} (${rule.direction} ${formatTokenPrice(rule.targetPriceUsd)}). Pool: ${formatUsdCompact(res.liquidityUsd)}.`
+            `${rule.symbol} is now ${formatTokenPrice(res.priceUsd)} (${rule.direction} ${formatTokenPrice(rule.targetPriceUsd)}). Pool: ${formatUsdCompact(res.liquidityUsd)}.`,
           ).catch(() => {})
         }
         updated.push({
@@ -192,7 +204,7 @@ export default function HomeScreen() {
     setAlertBanner(
       hitCount > 0
         ? `${hitCount} alert(s) triggered — Android notification delivered!`
-        : `Checked ${updated.length} live token(s) via CoinGecko proxy — all within range.`
+        : `Checked ${updated.length} live token(s) via CoinGecko proxy — all within range.`,
     )
   }
 
@@ -200,7 +212,7 @@ export default function HomeScreen() {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
     await fireLocalAlertNotification(
       'ScanGuard Native Alert Test',
-      'Push notifications are working on your Android device! Data by CoinGecko API.'
+      'Push notifications are working on your Android device! Data by CoinGecko API.',
     )
     setAlertBanner('Instant Android notification sent — check your phone shade!')
   }
@@ -211,7 +223,9 @@ export default function HomeScreen() {
     try {
       const acc = await connect()
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
-      setWalletMsg(`Connected via Mobile Wallet Adapter: ${acc.publicKey.toBase58().slice(0, 6)}…${acc.publicKey.toBase58().slice(-6)}`)
+      setWalletMsg(
+        `Connected via Mobile Wallet Adapter: ${acc.publicKey.toBase58().slice(0, 6)}…${acc.publicKey.toBase58().slice(-6)}`,
+      )
     } catch (err) {
       setWalletMsg(err instanceof Error ? err.message : 'Wallet connection cancelled.')
     } finally {
@@ -225,7 +239,7 @@ export default function HomeScreen() {
     setWalletMsg(null)
     try {
       const msg = new TextEncoder().encode(
-        `ScanGuard Mobile Ownership Proof | ${account.publicKey.toBase58()} | ${new Date().toISOString()}`
+        `ScanGuard Mobile Ownership Proof | ${account.publicKey.toBase58()} | ${new Date().toISOString()}`,
       )
       const sigBytes = await signMessage(msg)
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
@@ -251,10 +265,9 @@ export default function HomeScreen() {
         payerKey: account.publicKey,
         recentBlockhash: latestBlockhash.blockhash,
         instructions: [
-          createMemoInstruction(
-            `ScanGuard|MWA-Verified|network=${selectedNetwork.id}|DataByCoinGeckoAPI`,
-            [account.publicKey]
-          ),
+          createMemoInstruction(`ScanGuard|MWA-Verified|network=${selectedNetwork.id}|DataByCoinGeckoAPI`, [
+            account.publicKey,
+          ]),
         ],
       }).compileToLegacyMessage()
 
@@ -271,362 +284,423 @@ export default function HomeScreen() {
   }
 
   const quickList = trending?.featured?.length ? trending.featured : QUICK_FALLBACK_TOKENS
+  const walletAddress = account?.publicKey.toBase58()
 
   return (
-    <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
-      {/* Top Native App Header */}
-      <View style={styles.topBar}>
-        <View>
-          <View style={styles.brandRow}>
-            <View style={styles.logoDot} />
-            <Text style={styles.brandTitle}>ScanGuard</Text>
-            <Text style={styles.seekerPill}>SEEKER</Text>
-          </View>
-          <Text style={styles.brandSub}>Scan before you buy · Data by CoinGecko API</Text>
-        </View>
-        <Pressable
-          onPress={() => (account ? setTab('wallet') : handleMwaConnect())}
-          style={[styles.walletChip, account && styles.walletChipActive]}
-        >
-          <Text style={[styles.walletChipText, account && { color: '#6EE7B7' }]}>
-            {account
-              ? `${account.publicKey.toBase58().slice(0, 4)}…${account.publicKey.toBase58().slice(-4)}`
-              : 'Connect MWA'}
-          </Text>
-        </Pressable>
-      </View>
-
-      {/* Main Scrollable Tab Body */}
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={styles.scrollContent}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={refreshTrending} tintColor="#10B981" />
-        }
-      >
-        {tab === 'scan' && (
-          <View style={styles.stack}>
-            {/* Phone-First Hero Camera Scanner Card */}
-            <View style={styles.heroCard}>
-              <Text style={styles.heroTitle}>Check any Solana token in 3 seconds</Text>
-              <Text style={styles.heroDesc}>
-                Point your camera at a token or Solana Pay QR code for plain-English pool depth, whale share,
-                sell pressure &amp; on-chain mint authority verification.
-              </Text>
-
-              <Pressable
-                onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {})
-                  setScannerOpen(true)
-                }}
-                style={styles.cameraCta}
-              >
-                <Text style={styles.cameraCtaText}>Open Camera QR Scanner</Text>
-              </Pressable>
-
-              <View style={styles.inputRow}>
-                <TextInput
-                  value={mintInput}
-                  onChangeText={setMintInput}
-                  placeholder="Or paste Solana mint / Solscan URL..."
-                  placeholderTextColor="#64748B"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  style={styles.mintInput}
-                />
-                <Pressable onPress={() => runScan(mintInput)} style={styles.goBtn}>
-                  <Text style={styles.goBtnText}>Scan</Text>
-                </Pressable>
-              </View>
-            </View>
-
-            {scanLoading ? (
-              <View style={styles.loadingCard}>
-                <ActivityIndicator color="#10B981" size="large" />
-                <Text style={styles.loadingText}>
-                  Querying CoinGecko on-chain pools, top holders, recent trades &amp; Solana Mainnet RPC...
-                </Text>
-              </View>
-            ) : null}
-
-            {scanError ? (
-              <View style={styles.errorCard}>
-                <Text style={styles.errorText}>{scanError}</Text>
-              </View>
-            ) : null}
-
-            {scanResult && !scanLoading ? (
-              <ScanResultCard result={scanResult} onCreateAlert={handleCreateQuickAlert} />
-            ) : null}
-
-            {/* Quick Tap Presets */}
-            <View style={styles.sectionBlock}>
-              <Text style={styles.sectionTitle}>Quick Pre-Swap Checks</Text>
-              <View style={styles.chipWrap}>
-                {quickList.map((t) => (
-                  <Pressable
-                    key={t.mint}
-                    onPress={() => runScan(t.mint)}
-                    style={styles.tokenChip}
-                  >
-                    <Text style={styles.tokenChipSym}>{t.symbol}</Text>
-                    <Text style={styles.tokenChipTag}>{t.tag}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-
-            {/* Live CoinGecko Trending Solana Pools */}
-            {trending?.trending?.length ? (
-              <View style={styles.sectionBlock}>
-                <Text style={styles.sectionTitle}>Trending on Solana Right Now</Text>
-                {trending.trending.map((pool) => (
-                  <Pressable
-                    key={pool.mint}
-                    onPress={() => runScan(pool.mint)}
-                    style={styles.trendRow}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.trendSym}>{pool.symbol}</Text>
-                      <Text style={styles.trendMeta}>
-                        Pool {formatUsdCompact(pool.liquidityUsd)} · Vol {formatUsdCompact(pool.vol24hUsd)}
-                      </Text>
-                    </View>
-                    <View style={{ alignItems: 'flex-end' }}>
-                      <Text style={styles.trendPrice}>{formatTokenPrice(pool.priceUsd)}</Text>
-                      <Text
-                        style={{
-                          fontSize: 12,
-                          fontWeight: '600',
-                          color: pool.change24h >= 0 ? '#34D399' : '#F87171',
-                        }}
-                      >
-                        {pool.change24h >= 0 ? '+' : ''}
-                        {pool.change24h.toFixed(1)}%
-                      </Text>
-                    </View>
-                  </Pressable>
-                ))}
-              </View>
-            ) : null}
-          </View>
-        )}
-
-        {tab === 'alerts' && (
-          <View style={styles.stack}>
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Native Android Push Alerts</Text>
-              <Text style={styles.cardSub}>
-                Arm price alerts on any of CoinGecko&apos;s 51M+ tokens and receive native Android notifications
-                with haptic buzz when thresholds cross.
-              </Text>
-              <View style={styles.rowBtns}>
-                <Pressable
-                  onPress={handleCheckAllAlerts}
-                  disabled={checkingAlerts || alerts.length === 0}
-                  style={[styles.primarySmallBtn, (checkingAlerts || alerts.length === 0) && { opacity: 0.5 }]}
-                >
-                  <Text style={styles.primarySmallText}>
-                    {checkingAlerts ? 'Checking...' : 'Check Alerts Now'}
-                  </Text>
-                </Pressable>
-                <Pressable onPress={handleTestNotification} style={styles.ghostSmallBtn}>
-                  <Text style={styles.ghostSmallText}>Send Test Push</Text>
-                </Pressable>
-              </View>
-              {alertBanner ? <Text style={styles.okNote}>{alertBanner}</Text> : null}
-            </View>
-
-            {alerts.length === 0 ? (
-              <View style={styles.emptyCard}>
-                <Text style={styles.emptyTitle}>No active alerts yet</Text>
-                <Text style={styles.emptyDesc}>
-                  Scan any token on the Scan tab and tap &ldquo;Set -5% Push Alert&rdquo; to arm your first native
-                  phone alert.
-                </Text>
-              </View>
-            ) : (
-              alerts.map((rule) => (
-                <View key={rule.id} style={styles.alertRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.alertSym}>
-                      {rule.symbol} · {rule.direction === 'below' ? 'Drops below' : 'Rises above'}{' '}
-                      {formatTokenPrice(rule.targetPriceUsd)}
-                    </Text>
-                    <Text style={styles.alertMeta}>
-                      Last price: {formatTokenPrice(rule.lastCheckedPriceUsd)}
-                      {rule.triggeredAt ? ' · TRIGGERED' : ' · Armed'}
-                    </Text>
-                  </View>
-                  <Pressable
-                    onPress={async () => {
-                      const next = await deleteAlertRule(rule.id)
-                      setAlerts(next)
-                    }}
-                    style={styles.delBtn}
-                  >
-                    <Text style={styles.delBtnText}>Remove</Text>
-                  </Pressable>
+    <View style={styles.screen}>
+      <BlurTargetView ref={tabBackdrop} style={styles.page}>
+        <LiquidBackground>
+          <SafeAreaView style={styles.page} edges={['top', 'bottom', 'left', 'right']}>
+            <View style={styles.header}>
+              <View style={styles.brand}>
+                <View style={styles.brandMark}>
+                  <LinearGradient
+                    colors={['rgba(139,255,214,0.26)', 'rgba(14,93,83,0.16)']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={StyleSheet.absoluteFill}
+                  />
+                  <SymbolView
+                    name={{ android: 'verified_user', ios: 'checkmark.shield', web: 'verified_user' }}
+                    size={23}
+                    tintColor={glassColors.mint}
+                  />
                 </View>
-              ))
-            )}
-          </View>
-        )}
-
-        {tab === 'wallet' && (
-          <View style={styles.stack}>
-            {/* Mobile Wallet Adapter Card */}
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Solana Mobile Wallet Adapter</Text>
-              <Text style={styles.cardSub}>
-                Connect Phantom, Solflare, Seeker Seed Vault, or the official Solana Mobile Fake Wallet on Android.
-              </Text>
-
-              {/* Cluster Switcher (Devnet for Fake Wallet / Mainnet for Seeker) */}
-              <View style={styles.clusterRow}>
-                {networks.map((net) => {
-                  const active = net.id === selectedNetwork.id
-                  return (
-                    <Pressable
-                      key={net.id}
-                      onPress={() => setSelectedNetwork(net)}
-                      style={[styles.clusterChip, active && styles.clusterChipActive]}
-                    >
-                      <Text style={[styles.clusterText, active && { color: '#052E16' }]}>{net.label}</Text>
-                    </Pressable>
-                  )
-                })}
+                <View style={styles.brandText}>
+                  <Text style={styles.brandTitle}>ScanGuard</Text>
+                  <Text style={styles.attribution}>Data by CoinGecko API</Text>
+                </View>
               </View>
+              <LiquidGlassButton
+                compact
+                busy={!account && walletBusy}
+                label={walletAddress ? `${walletAddress.slice(0, 4)}…${walletAddress.slice(-4)}` : 'Connect wallet'}
+                accessibilityLabel={
+                  walletAddress ? 'Open connected wallet' : 'Connect wallet via Mobile Wallet Adapter'
+                }
+                style={styles.headerWallet}
+                textColor={account ? glassColors.mint : undefined}
+                onPress={() => (account ? setTab('wallet') : handleMwaConnect())}
+              />
+            </View>
 
-              {!account ? (
-                <Pressable
-                  onPress={handleMwaConnect}
-                  disabled={walletBusy}
-                  style={styles.mwaBtn}
-                >
-                  <Text style={styles.mwaBtnText}>
-                    {walletBusy ? 'Connecting...' : 'Connect via Mobile Wallet Adapter'}
-                  </Text>
-                </Pressable>
-              ) : (
+            <ScrollView
+              style={styles.page}
+              contentContainerStyle={styles.scrollContent}
+              keyboardShouldPersistTaps="handled"
+              refreshControl={
+                <RefreshControl
+                  refreshing={refreshing}
+                  onRefresh={refreshTrending}
+                  tintColor={glassColors.mint}
+                  colors={[glassColors.emerald]}
+                  progressBackgroundColor="#14212B"
+                />
+              }
+            >
+              {tab === 'scan' && (
                 <View style={styles.stack}>
-                  <View style={styles.connectedBox}>
-                    <Text style={styles.connectedLabel}>Connected Address</Text>
-                    <Text style={styles.connectedAddr}>{account.publicKey.toBase58()}</Text>
-                    <Text style={styles.connectedBal}>
-                      Balance: {walletBalanceSol !== null ? `${walletBalanceSol.toFixed(4)} SOL` : 'Loading...'} (
-                      {selectedNetwork.label})
+                  <LiquidGlassCard style={styles.heroCard} radius={30} intensity={44}>
+                    <View style={styles.heroIntro}>
+                      <Text style={styles.heroTitle}>Check a{'\n'}Solana token</Text>
+                      <View pointerEvents="none" style={styles.lens}>
+                        <LinearGradient
+                          colors={['rgba(131,255,222,0.20)', 'rgba(22,55,66,0.16)', 'rgba(126,111,255,0.16)']}
+                          start={{ x: 0, y: 0 }}
+                          end={{ x: 1, y: 1 }}
+                          style={StyleSheet.absoluteFill}
+                        />
+                        <GlassReticle size={52} />
+                      </View>
+                    </View>
+                    <Text style={styles.bodyText}>
+                      Scan a token or Solana Pay QR code to check pool depth, whale share, sell pressure and mint
+                      authority.
                     </Text>
+                    <LiquidGlassButton
+                      variant="emerald"
+                      label="Open QR scanner"
+                      icon={{ android: 'qr_code_scanner', ios: 'qrcode.viewfinder', web: 'qr_code_scanner' }}
+                      haptic={Haptics.ImpactFeedbackStyle.Medium}
+                      onPress={() => setScannerOpen(true)}
+                    />
+                    <View style={styles.inputRow}>
+                      <TextInput
+                        value={mintInput}
+                        onChangeText={setMintInput}
+                        accessibilityLabel="Solana mint or Solscan URL"
+                        placeholder="Solana mint or Solscan URL"
+                        placeholderTextColor={glassColors.muted}
+                        selectionColor={glassColors.emerald}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        style={styles.input}
+                      />
+                      <LiquidGlassButton compact label="Scan" haptic={false} onPress={() => runScan(mintInput)} />
+                    </View>
+                  </LiquidGlassCard>
+
+                  {scanLoading ? (
+                    <LiquidGlassCard style={styles.loadingCard} radius={19}>
+                      <ActivityIndicator color={glassColors.mint} />
+                      <Text style={[styles.bodyText, styles.centerText]} accessibilityLiveRegion="polite">
+                        Checking CoinGecko pools, holders and trades, plus Solana Mainnet RPC.
+                      </Text>
+                    </LiquidGlassCard>
+                  ) : null}
+
+                  {scanError ? (
+                    <LiquidGlassCard style={styles.errorCard} radius={18}>
+                      <Text style={styles.errorText} accessibilityLiveRegion="polite">
+                        {scanError}
+                      </Text>
+                    </LiquidGlassCard>
+                  ) : null}
+
+                  {scanResult && !scanLoading ? (
+                    <ScanResultCard result={scanResult} onCreateAlert={handleCreateQuickAlert} />
+                  ) : null}
+
+                  <View style={styles.section}>
+                    <Text style={styles.sectionTitle}>Quick checks</Text>
+                    <View style={styles.quickGrid}>
+                      {quickList.map((token) => (
+                        <Pressable
+                          key={token.mint}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Scan ${token.symbol}, ${token.tag}`}
+                          onPress={() => runScan(token.mint)}
+                          style={({ pressed }) => [styles.quickToken, pressed && styles.pressed]}
+                        >
+                          <Text style={styles.tokenSymbol}>{token.symbol}</Text>
+                          <Text style={styles.metaText}>{token.tag}</Text>
+                        </Pressable>
+                      ))}
+                    </View>
                   </View>
 
-                  {/* Seeker Genesis Token Bonus Detection */}
-                  <View style={styles.seekerCard}>
-                    <Text style={styles.seekerTitle}>
-                      {seekerBadge?.hasSeekerGenesisToken
-                        ? 'Seeker Genesis Token (SGT) Verified'
-                        : 'Seeker Genesis Token Check'}
-                    </Text>
-                    <Text style={styles.seekerDesc}>
-                      {seekerBadge
-                        ? `Tier: ${seekerBadge.tier} · Mainnet Token-2022 accounts: ${seekerBadge.token2022Count}`
-                        : 'Checking Solana Mainnet Token-2022 accounts for Seeker Genesis Token...'}
-                    </Text>
-                  </View>
-
-                  <View style={styles.rowBtns}>
-                    <Pressable
-                      onPress={handleMwaSignMessage}
-                      disabled={walletBusy}
-                      style={styles.primarySmallBtn}
-                    >
-                      <Text style={styles.primarySmallText}>Sign Message</Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={handleMwaMemoPing}
-                      disabled={walletBusy}
-                      style={styles.purpleSmallBtn}
-                    >
-                      <Text style={styles.purpleSmallText}>Send 0-SOL Memo</Text>
-                    </Pressable>
-                  </View>
-
-                  <Pressable
-                    onPress={async () => {
-                      await disconnect()
-                      setWalletMsg('Wallet disconnected.')
-                    }}
-                    style={styles.disconnectBtn}
-                  >
-                    <Text style={styles.disconnectText}>Disconnect Wallet</Text>
-                  </Pressable>
+                  {trending?.trending?.length ? (
+                    <View style={styles.section}>
+                      <Text style={styles.sectionTitle}>Trending on Solana</Text>
+                      <LiquidGlassCard style={styles.trendList} radius={22}>
+                        {trending.trending.map((pool, index) => (
+                          <Pressable
+                            key={pool.mint}
+                            accessibilityRole="button"
+                            onPress={() => runScan(pool.mint)}
+                            style={({ pressed }) => [
+                              styles.trendRow,
+                              index > 0 && styles.rowDivider,
+                              pressed && styles.pressed,
+                            ]}
+                          >
+                            <View style={styles.details}>
+                              <Text style={styles.tokenSymbol} numberOfLines={1}>
+                                {pool.symbol}
+                              </Text>
+                              <Text style={styles.metaText}>
+                                Pool {formatUsdCompact(pool.liquidityUsd)} · Vol {formatUsdCompact(pool.vol24hUsd)}
+                              </Text>
+                            </View>
+                            <View style={styles.trendNumbers}>
+                              <Text style={styles.trendPrice}>{formatTokenPrice(pool.priceUsd)}</Text>
+                              <Text
+                                style={[
+                                  styles.change,
+                                  { color: pool.change24h >= 0 ? glassColors.mint : glassColors.coral },
+                                ]}
+                              >
+                                {pool.change24h >= 0 ? '+' : ''}
+                                {pool.change24h.toFixed(1)}%
+                              </Text>
+                            </View>
+                          </Pressable>
+                        ))}
+                      </LiquidGlassCard>
+                    </View>
+                  ) : null}
                 </View>
               )}
 
-              {walletMsg ? <Text style={styles.okNote}>{walletMsg}</Text> : null}
-            </View>
+              {tab === 'alerts' && (
+                <View style={styles.stack}>
+                  <LiquidGlassCard style={styles.card}>
+                    <Text style={styles.cardTitle}>Price alerts</Text>
+                    <Text style={styles.bodyText}>
+                      Check saved thresholds and receive a native Android notification when a price crosses your target.
+                    </Text>
+                    <View style={styles.actionRow}>
+                      <LiquidGlassButton
+                        label={checkingAlerts ? 'Checking alerts…' : 'Check alerts now'}
+                        variant="emerald"
+                        busy={checkingAlerts}
+                        disabled={alerts.length === 0}
+                        style={styles.action}
+                        onPress={handleCheckAllAlerts}
+                      />
+                      <LiquidGlassButton
+                        label="Send test push"
+                        haptic={false}
+                        style={styles.action}
+                        onPress={handleTestNotification}
+                      />
+                    </View>
+                    {alertBanner ? (
+                      <Text style={styles.statusText} accessibilityLiveRegion="polite">
+                        {alertBanner}
+                      </Text>
+                    ) : null}
+                  </LiquidGlassCard>
 
-            {/* Zero-Key Backend Proxy Transparency Card */}
-            <View style={styles.card}>
-              <Text style={styles.cardTitle}>Zero-Key CoinGecko Proxy</Text>
-              <Text style={styles.cardSub}>
-                Zero API keys are bundled inside this APK. All CoinGecko Analyst requests route through our
-                server-side Netlify proxy:
-              </Text>
-              <View style={styles.inputRow}>
-                <TextInput
-                  value={proxyUrlDraft}
-                  onChangeText={setProxyUrlDraft}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  style={styles.mintInput}
-                />
-                <Pressable
-                  onPress={async () => {
-                    await setActiveProxyUrl(proxyUrlDraft)
-                    setProxySavedMsg('Proxy URL saved.')
-                    setTimeout(() => setProxySavedMsg(null), 2000)
-                  }}
-                  style={styles.goBtn}
-                >
-                  <Text style={styles.goBtnText}>Save</Text>
-                </Pressable>
-              </View>
-              {proxySavedMsg ? <Text style={styles.okNote}>{proxySavedMsg}</Text> : null}
-              <Pressable
-                onPress={() => WebBrowser.openBrowserAsync('https://www.coingecko.com/en/api')}
-                style={{ marginTop: 4 }}
-              >
-                <Text style={styles.cgAttrLink}>Market &amp; on-chain data by CoinGecko API →</Text>
-              </Pressable>
-            </View>
-          </View>
-        )}
-      </ScrollView>
+                  {alerts.length === 0 ? (
+                    <LiquidGlassCard style={styles.emptyCard} radius={21}>
+                      <SymbolView
+                        name={{ android: 'notifications_none', ios: 'bell', web: 'notifications_none' }}
+                        size={25}
+                        tintColor={glassColors.mint}
+                      />
+                      <Text style={styles.sectionTitle}>No active alerts yet</Text>
+                      <Text style={[styles.bodyText, styles.centerText]}>
+                        Scan a token and tap “Set -5% Push Alert” to add your first alert.
+                      </Text>
+                    </LiquidGlassCard>
+                  ) : (
+                    alerts.map((rule) => (
+                      <LiquidGlassCard key={rule.id} style={styles.alertRow} radius={20}>
+                        <View style={styles.details}>
+                          <Text style={styles.tokenSymbol}>
+                            {rule.symbol} · {rule.direction === 'below' ? 'Drops below' : 'Rises above'}{' '}
+                            {formatTokenPrice(rule.targetPriceUsd)}
+                          </Text>
+                          <Text style={styles.metaText}>
+                            Last price {formatTokenPrice(rule.lastCheckedPriceUsd)}
+                            {rule.triggeredAt ? ' · Triggered' : ' · Armed'}
+                          </Text>
+                        </View>
+                        <LiquidGlassButton
+                          compact
+                          label="Remove"
+                          accessibilityLabel={`Remove ${rule.symbol} alert`}
+                          textColor={glassColors.coral}
+                          onPress={async () => {
+                            const next = await deleteAlertRule(rule.id)
+                            setAlerts(next)
+                          }}
+                        />
+                      </LiquidGlassCard>
+                    ))
+                  )}
+                </View>
+              )}
 
-      {/* Bottom 3-Tab Native Navigation */}
-      <View style={styles.tabBar}>
-        {(
-          [
-            { id: 'scan', label: 'Scan' },
-            { id: 'alerts', label: `Alerts (${alerts.length})` },
-            { id: 'wallet', label: 'Wallet & MWA' },
-          ] as Array<{ id: TabId; label: string }>
-        ).map((t) => {
-          const active = tab === t.id
-          return (
-            <Pressable
-              key={t.id}
-              onPress={() => {
-                Haptics.selectionAsync().catch(() => {})
-                setTab(t.id)
-              }}
-              style={[styles.tabBtn, active && styles.tabBtnActive]}
-            >
-              <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>{t.label}</Text>
-            </Pressable>
-          )
-        })}
-      </View>
+              {tab === 'wallet' && (
+                <View style={styles.stack}>
+                  <LiquidGlassCard style={styles.card}>
+                    <Text style={styles.cardTitle}>Solana wallet</Text>
+                    <Text style={styles.bodyText}>
+                      Use Mobile Wallet Adapter to connect Phantom, Solflare, Seeker Seed Vault or the Solana Mobile
+                      Fake Wallet.
+                    </Text>
+
+                    <View style={styles.actionRow}>
+                      {networks.map((net) => {
+                        const active = net.id === selectedNetwork.id
+                        return (
+                          <LiquidGlassButton
+                            key={net.id}
+                            compact
+                            label={net.label}
+                            variant={active ? 'emerald' : 'glass'}
+                            accessibilityState={{ selected: active }}
+                            style={styles.action}
+                            onPress={() => setSelectedNetwork(net)}
+                          />
+                        )
+                      })}
+                    </View>
+
+                    {!account ? (
+                      <LiquidGlassButton
+                        label={walletBusy ? 'Connecting…' : 'Connect via Mobile Wallet Adapter'}
+                        variant="violet"
+                        busy={walletBusy}
+                        onPress={handleMwaConnect}
+                      />
+                    ) : (
+                      <View style={styles.walletStack}>
+                        <View style={styles.connectedBox}>
+                          <Text style={styles.metaText}>Connected address</Text>
+                          <Text style={styles.connectedAddress}>{account.publicKey.toBase58()}</Text>
+                          <Text style={styles.balance}>
+                            {walletBalanceSol !== null ? `${walletBalanceSol.toFixed(4)} SOL` : 'Loading balance…'}
+                          </Text>
+                          <Text style={styles.metaText}>{selectedNetwork.label}</Text>
+                        </View>
+
+                        <View style={styles.seekerCard}>
+                          <Text style={styles.seekerTitle}>
+                            {seekerBadge?.hasSeekerGenesisToken
+                              ? 'Seeker Genesis Token (SGT) Verified'
+                              : 'Seeker Genesis Token Check'}
+                          </Text>
+                          <Text style={styles.bodyText}>
+                            {seekerBadge
+                              ? `Tier: ${seekerBadge.tier} · Mainnet Token-2022 accounts: ${seekerBadge.token2022Count}`
+                              : 'Checking Solana Mainnet Token-2022 accounts for Seeker Genesis Token…'}
+                          </Text>
+                        </View>
+
+                        <View style={styles.actionRow}>
+                          <LiquidGlassButton
+                            label="Sign message"
+                            variant="emerald"
+                            disabled={walletBusy}
+                            style={styles.action}
+                            onPress={handleMwaSignMessage}
+                          />
+                          <LiquidGlassButton
+                            label="Send 0-SOL memo"
+                            variant="violet"
+                            disabled={walletBusy}
+                            style={styles.action}
+                            onPress={handleMwaMemoPing}
+                          />
+                        </View>
+
+                        <LiquidGlassButton
+                          label="Disconnect wallet"
+                          textColor={glassColors.coral}
+                          onPress={async () => {
+                            await disconnect()
+                            setWalletMsg('Wallet disconnected.')
+                          }}
+                        />
+                      </View>
+                    )}
+
+                    {walletMsg ? (
+                      <Text style={styles.statusText} accessibilityLiveRegion="polite">
+                        {walletMsg}
+                      </Text>
+                    ) : null}
+                    <Pressable
+                      accessibilityRole="link"
+                      hitSlop={8}
+                      onPress={() => WebBrowser.openBrowserAsync('https://www.coingecko.com/en/api')}
+                      style={({ pressed }) => [styles.attributionLink, pressed && styles.pressed]}
+                    >
+                      <Text style={styles.linkText}>Data by CoinGecko API</Text>
+                      <SymbolView
+                        name={{ android: 'arrow_outward', ios: 'arrow.up.right', web: 'arrow_outward' }}
+                        size={14}
+                        tintColor={glassColors.mint}
+                      />
+                    </Pressable>
+                  </LiquidGlassCard>
+
+                  <LiquidGlassCard style={styles.card} radius={22}>
+                    <Text style={styles.sectionTitle}>Zero-Key CoinGecko Proxy</Text>
+                    <Text style={styles.bodyText}>
+                      CoinGecko requests use your server-side proxy. The app stores the proxy URL.
+                    </Text>
+                    <View style={styles.inputRow}>
+                      <TextInput
+                        value={proxyUrlDraft}
+                        onChangeText={setProxyUrlDraft}
+                        accessibilityLabel="Zero-Key Proxy URL"
+                        placeholder="Proxy URL"
+                        placeholderTextColor={glassColors.muted}
+                        selectionColor={glassColors.emerald}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        keyboardType="url"
+                        style={styles.input}
+                      />
+                      <LiquidGlassButton
+                        compact
+                        label="Save"
+                        onPress={async () => {
+                          await setActiveProxyUrl(proxyUrlDraft)
+                          setProxySavedMsg('Proxy URL saved.')
+                          setTimeout(() => setProxySavedMsg(null), 2000)
+                        }}
+                      />
+                    </View>
+                    {proxySavedMsg ? (
+                      <Text style={styles.statusText} accessibilityLiveRegion="polite">
+                        {proxySavedMsg}
+                      </Text>
+                    ) : null}
+                  </LiquidGlassCard>
+                </View>
+              )}
+            </ScrollView>
+          </SafeAreaView>
+        </LiquidBackground>
+      </BlurTargetView>
+
+      <FloatingGlassTabBar<TabId>
+        activeTab={tab}
+        onSelect={setTab}
+        blurTarget={tabBackdrop}
+        tabs={[
+          {
+            id: 'scan',
+            label: 'Scan',
+            icon: { android: 'qr_code_scanner', ios: 'qrcode.viewfinder', web: 'qr_code_scanner' },
+          },
+          {
+            id: 'alerts',
+            label: `Alerts (${alerts.length})`,
+            icon: { android: 'notifications_none', ios: 'bell', web: 'notifications_none' },
+          },
+          {
+            id: 'wallet',
+            label: 'Wallet',
+            icon: { android: 'account_balance_wallet', ios: 'wallet.pass', web: 'account_balance_wallet' },
+          },
+        ]}
+      />
 
       <QrScannerModal
         visible={scannerOpen}
@@ -637,252 +711,132 @@ export default function HomeScreen() {
           runScan(mint)
         }}
       />
-    </SafeAreaView>
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#090D12' },
-  topBar: {
+  screen: { flex: 1, backgroundColor: glassColors.canvas },
+  page: { flex: 1 },
+  header: {
+    width: '100%',
+    maxWidth: 576,
+    alignSelf: 'center',
     paddingHorizontal: 18,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#17202C',
+    paddingTop: 8,
+    paddingBottom: 10,
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
   },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  logoDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#10B981' },
-  brandTitle: { color: '#F8FAFC', fontSize: 19, fontWeight: '800', letterSpacing: -0.3 },
-  seekerPill: {
-    color: '#A78BFA',
-    backgroundColor: '#2E1065',
-    fontSize: 9.5,
-    fontWeight: '800',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-    overflow: 'hidden',
-  },
-  brandSub: { color: '#64748B', fontSize: 11, marginTop: 2 },
-  walletChip: {
-    backgroundColor: '#1E293B',
+  brand: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  brandMark: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#334155',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 12,
+    borderColor: 'rgba(165,250,220,0.32)',
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  walletChipActive: { backgroundColor: '#064E3B', borderColor: '#10B981' },
-  walletChipText: { color: '#F8FAFC', fontSize: 12, fontWeight: '700' },
-  scrollContent: { padding: 16, paddingBottom: 32 },
-  stack: { gap: 14 },
-  heroCard: {
-    backgroundColor: '#121923',
+  brandText: { flex: 1 },
+  brandTitle: { color: glassColors.text, fontSize: 21, fontWeight: '800', letterSpacing: -0.45 },
+  attribution: { color: glassColors.muted, fontSize: 11, fontWeight: '500' },
+  headerWallet: { maxWidth: '41%' },
+  scrollContent: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 110 },
+  stack: { width: '100%', maxWidth: 544, alignSelf: 'center', gap: 18 },
+  heroCard: { padding: 18, gap: 13 },
+  heroIntro: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  heroTitle: {
+    flex: 1,
+    color: glassColors.text,
+    fontSize: 31,
+    lineHeight: 34,
+    fontWeight: '800',
+    letterSpacing: -0.95,
+  },
+  lens: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 76,
+    height: 76,
     borderRadius: 22,
     borderWidth: 1,
-    borderColor: '#1F2A38',
-    padding: 18,
-    gap: 12,
+    borderColor: 'rgba(176,255,238,0.23)',
+    overflow: 'hidden',
   },
-  heroTitle: { color: '#F8FAFC', fontSize: 20, fontWeight: '800', letterSpacing: -0.3 },
-  heroDesc: { color: '#94A3B8', fontSize: 13, lineHeight: 19 },
-  cameraCta: {
-    backgroundColor: '#10B981',
-    paddingVertical: 14,
-    borderRadius: 15,
-    alignItems: 'center',
-  },
-  cameraCtaText: { color: '#052E16', fontSize: 15, fontWeight: '800' },
-  inputRow: { flexDirection: 'row', gap: 8 },
-  mintInput: {
+  bodyText: { color: glassColors.muted, fontSize: 13, lineHeight: 19 },
+  inputRow: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
+  input: {
     flex: 1,
-    backgroundColor: '#0B1016',
+    minWidth: 0,
+    minHeight: 46,
+    color: glassColors.text,
+    backgroundColor: 'rgba(5,12,20,0.53)',
+    borderColor: 'rgba(166,199,221,0.20)',
     borderWidth: 1,
-    borderColor: '#243242',
-    borderRadius: 12,
+    borderRadius: 14,
     paddingHorizontal: 12,
-    paddingVertical: 10,
-    color: '#F8FAFC',
-    fontSize: 12.5,
-  },
-  goBtn: {
-    backgroundColor: '#1E293B',
-    borderWidth: 1,
-    borderColor: '#334155',
-    paddingHorizontal: 16,
-    justifyContent: 'center',
-    borderRadius: 12,
-  },
-  goBtnText: { color: '#F8FAFC', fontSize: 13, fontWeight: '700' },
-  loadingCard: {
-    backgroundColor: '#121923',
-    borderRadius: 18,
-    padding: 20,
-    alignItems: 'center',
-    gap: 10,
-  },
-  loadingText: { color: '#94A3B8', fontSize: 12.5, textAlign: 'center' },
-  errorCard: {
-    backgroundColor: '#450A0A',
-    borderWidth: 1,
-    borderColor: '#EF4444',
-    borderRadius: 14,
-    padding: 12,
-  },
-  errorText: { color: '#FCA5A5', fontSize: 12.5 },
-  sectionBlock: { gap: 10 },
-  sectionTitle: { color: '#CBD5E1', fontSize: 14, fontWeight: '700' },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  tokenChip: {
-    backgroundColor: '#121923',
-    borderWidth: 1,
-    borderColor: '#1F2A38',
-    borderRadius: 14,
-    paddingHorizontal: 13,
-    paddingVertical: 9,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  tokenChipSym: { color: '#F8FAFC', fontSize: 13, fontWeight: '700' },
-  tokenChipTag: { color: '#64748B', fontSize: 11 },
-  trendRow: {
-    backgroundColor: '#121923',
-    borderWidth: 1,
-    borderColor: '#1F2A38',
-    borderRadius: 16,
-    padding: 13,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  trendSym: { color: '#F8FAFC', fontSize: 15, fontWeight: '700' },
-  trendMeta: { color: '#64748B', fontSize: 11.5, marginTop: 2 },
-  trendPrice: { color: '#F8FAFC', fontSize: 14, fontWeight: '700' },
-  card: {
-    backgroundColor: '#121923',
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: '#1F2A38',
-    padding: 16,
-    gap: 12,
-  },
-  cardTitle: { color: '#F8FAFC', fontSize: 17, fontWeight: '800' },
-  cardSub: { color: '#94A3B8', fontSize: 13, lineHeight: 18 },
-  rowBtns: { flexDirection: 'row', gap: 8 },
-  primarySmallBtn: {
-    flex: 1,
-    backgroundColor: '#10B981',
-    paddingVertical: 11,
-    borderRadius: 12,
-    alignItems: 'center',
-  },
-  primarySmallText: { color: '#052E16', fontSize: 13, fontWeight: '800' },
-  purpleSmallBtn: {
-    flex: 1,
-    backgroundColor: '#7C3AED',
-    paddingVertical: 11,
-    borderRadius: 12,
-    alignItems: 'center',
-  },
-  purpleSmallText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
-  ghostSmallBtn: {
-    flex: 1,
-    backgroundColor: '#1E293B',
-    borderWidth: 1,
-    borderColor: '#334155',
-    paddingVertical: 11,
-    borderRadius: 12,
-    alignItems: 'center',
-  },
-  ghostSmallText: { color: '#E2E8F0', fontSize: 13, fontWeight: '700' },
-  okNote: { color: '#6EE7B7', fontSize: 12.5, lineHeight: 18 },
-  emptyCard: {
-    backgroundColor: '#121923',
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: '#1F2A38',
-    padding: 24,
-    alignItems: 'center',
-    gap: 6,
-  },
-  emptyTitle: { color: '#F8FAFC', fontSize: 15, fontWeight: '700' },
-  emptyDesc: { color: '#94A3B8', fontSize: 12.5, textAlign: 'center', lineHeight: 18 },
-  alertRow: {
-    backgroundColor: '#121923',
-    borderWidth: 1,
-    borderColor: '#1F2A38',
-    borderRadius: 16,
-    padding: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  alertSym: { color: '#F8FAFC', fontSize: 13.5, fontWeight: '700' },
-  alertMeta: { color: '#94A3B8', fontSize: 11.5, marginTop: 3 },
-  delBtn: { backgroundColor: '#1E293B', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8 },
-  delBtnText: { color: '#FCA5A5', fontSize: 11.5, fontWeight: '600' },
-  clusterRow: { flexDirection: 'row', gap: 8 },
-  clusterChip: {
-    flex: 1,
-    backgroundColor: '#0B1016',
-    borderWidth: 1,
-    borderColor: '#243242',
-    borderRadius: 11,
-    paddingVertical: 9,
-    alignItems: 'center',
-  },
-  clusterChipActive: { backgroundColor: '#10B981', borderColor: '#10B981' },
-  clusterText: { color: '#CBD5E1', fontSize: 11.5, fontWeight: '700' },
-  mwaBtn: {
-    backgroundColor: '#7C3AED',
-    paddingVertical: 14,
-    borderRadius: 14,
-    alignItems: 'center',
-  },
-  mwaBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
-  connectedBox: {
-    backgroundColor: '#0B1016',
-    borderWidth: 1,
-    borderColor: '#243242',
-    borderRadius: 14,
-    padding: 12,
-    gap: 4,
-  },
-  connectedLabel: { color: '#64748B', fontSize: 11, fontWeight: '600' },
-  connectedAddr: { color: '#F8FAFC', fontSize: 12, fontFamily: 'monospace' },
-  connectedBal: { color: '#34D399', fontSize: 13, fontWeight: '700', marginTop: 2 },
-  seekerCard: {
-    backgroundColor: '#1E1B4B',
-    borderWidth: 1,
-    borderColor: '#6366F1',
-    borderRadius: 14,
-    padding: 12,
-    gap: 3,
-  },
-  seekerTitle: { color: '#C7D2FE', fontSize: 13, fontWeight: '700' },
-  seekerDesc: { color: '#A5B4FC', fontSize: 11.5 },
-  disconnectBtn: {
-    backgroundColor: '#1E293B',
-    paddingVertical: 10,
-    borderRadius: 12,
-    alignItems: 'center',
-  },
-  disconnectText: { color: '#FCA5A5', fontSize: 12.5, fontWeight: '700' },
-  cgAttrLink: { color: '#34D399', fontSize: 12.5, fontWeight: '700' },
-  tabBar: {
-    flexDirection: 'row',
-    backgroundColor: '#0D131B',
-    borderTopWidth: 1,
-    borderTopColor: '#1A2431',
-    paddingHorizontal: 10,
     paddingVertical: 8,
-    gap: 8,
+    fontSize: 13,
   },
-  tabBtn: { flex: 1, paddingVertical: 10, borderRadius: 12, alignItems: 'center' },
-  tabBtnActive: { backgroundColor: '#182332' },
-  tabLabel: { color: '#64748B', fontSize: 12.5, fontWeight: '700' },
-  tabLabelActive: { color: '#34D399' },
+  loadingCard: { padding: 18, alignItems: 'center', gap: 10 },
+  centerText: { textAlign: 'center' },
+  errorCard: { padding: 13, backgroundColor: 'rgba(115,34,49,0.35)' },
+  errorText: { color: glassColors.coral, fontSize: 13, lineHeight: 19 },
+  section: { gap: 10 },
+  sectionTitle: { color: glassColors.text, fontSize: 17, fontWeight: '700', letterSpacing: -0.25 },
+  quickGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 9 },
+  quickToken: {
+    flexBasis: '42%',
+    flexGrow: 1,
+    gap: 2,
+    paddingVertical: 10,
+    paddingHorizontal: 13,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(165,206,225,0.17)',
+    backgroundColor: 'rgba(30,47,63,0.49)',
+  },
+  tokenSymbol: { color: glassColors.text, fontSize: 15, fontWeight: '700' },
+  metaText: { color: glassColors.muted, fontSize: 12, lineHeight: 17 },
+  pressed: { opacity: 0.7 },
+  trendList: { paddingHorizontal: 13 },
+  trendRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 62, paddingVertical: 10 },
+  rowDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(198,225,238,0.20)' },
+  details: { flex: 1, gap: 3 },
+  trendNumbers: { alignItems: 'flex-end', maxWidth: '45%', gap: 2 },
+  trendPrice: { color: glassColors.text, fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  change: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  card: { padding: 17, gap: 13 },
+  cardTitle: { color: glassColors.text, fontSize: 23, fontWeight: '800', letterSpacing: -0.45 },
+  actionRow: { flexDirection: 'row', gap: 8 },
+  action: { flex: 1 },
+  statusText: { color: glassColors.mint, fontSize: 13, lineHeight: 18 },
+  emptyCard: { padding: 21, alignItems: 'center', gap: 7 },
+  alertRow: { flexDirection: 'row', alignItems: 'center', padding: 13, gap: 9 },
+  walletStack: { gap: 10 },
+  connectedBox: {
+    gap: 4,
+    borderRadius: 17,
+    padding: 13,
+    borderWidth: 1,
+    borderColor: 'rgba(181,226,239,0.18)',
+    backgroundColor: 'rgba(5,15,26,0.40)',
+  },
+  connectedAddress: { color: glassColors.text, fontSize: 12, fontFamily: 'monospace' },
+  balance: { marginTop: 3, color: glassColors.mint, fontSize: 24, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  seekerCard: {
+    gap: 4,
+    padding: 13,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(183,157,255,0.33)',
+    backgroundColor: 'rgba(117,66,197,0.19)',
+  },
+  seekerTitle: { color: glassColors.lilac, fontSize: 14, fontWeight: '700' },
+  attributionLink: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 3 },
+  linkText: { color: glassColors.mint, fontSize: 13, fontWeight: '700' },
 })

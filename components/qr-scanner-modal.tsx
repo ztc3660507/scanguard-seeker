@@ -1,7 +1,18 @@
-import React, { useState } from 'react'
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native'
+import { type ComponentRef, useRef, useState } from 'react'
+import { ActivityIndicator, Modal, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
+import { BlurTargetView } from 'expo-blur'
 import { CameraView, useCameraPermissions } from 'expo-camera'
 import * as Haptics from 'expo-haptics'
+import { LinearGradient } from 'expo-linear-gradient'
+import { SymbolView } from 'expo-symbols'
+import {
+  glassColors,
+  GlassReticle,
+  LiquidBackground,
+  LiquidGlassButton,
+  LiquidGlassCard,
+} from '@/components/liquid-glass'
 import { extractSolanaMint } from '@/lib/qr-parser'
 
 interface QrScannerModalProps {
@@ -11,6 +22,9 @@ interface QrScannerModalProps {
 }
 
 export function QrScannerModal({ visible, onClose, onMintScanned }: QrScannerModalProps) {
+  const cameraBackdrop = useRef<ComponentRef<typeof BlurTargetView>>(null)
+  const { width, height } = useWindowDimensions()
+  const reticleSize = Math.min(294, width - 72, height * 0.4)
   const [permission, requestPermission] = useCameraPermissions()
   const [locked, setLocked] = useState(false)
   const [errorText, setErrorText] = useState<string | null>(null)
@@ -30,121 +44,126 @@ export function QrScannerModal({ visible, onClose, onMintScanned }: QrScannerMod
   }
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <View style={styles.root}>
-        <View style={styles.topBar}>
-          <Text style={styles.topTitle}>Scan Token or Solana Pay QR</Text>
-          <Pressable onPress={onClose} style={styles.closeBtn}>
-            <Text style={styles.closeText}>Close</Text>
-          </Pressable>
-        </View>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      onRequestClose={onClose}
+      statusBarTranslucent
+      navigationBarTranslucent
+    >
+      <SafeAreaProvider>
+        <View style={styles.root}>
+          <BlurTargetView ref={cameraBackdrop} style={StyleSheet.absoluteFill}>
+            {visible && permission?.granted ? (
+              <>
+                <CameraView
+                  style={StyleSheet.absoluteFill}
+                  facing="back"
+                  barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+                  onBarcodeScanned={handleBarcode}
+                />
+                <LinearGradient
+                  colors={['rgba(5,9,16,0.83)', 'rgba(5,9,16,0.04)', 'rgba(5,9,16,0.04)', 'rgba(5,9,16,0.83)']}
+                  locations={[0, 0.28, 0.7, 1]}
+                  pointerEvents="none"
+                  style={StyleSheet.absoluteFill}
+                />
+              </>
+            ) : visible ? (
+              <LiquidBackground />
+            ) : null}
+          </BlurTargetView>
 
-        {!permission ? (
-          <View style={styles.centerBox}>
-            <Text style={styles.infoText}>Checking camera permission...</Text>
-          </View>
-        ) : !permission.granted ? (
-          <View style={styles.centerBox}>
-            <Text style={styles.permTitle}>Camera access needed</Text>
-            <Text style={styles.infoText}>
-              Point your phone at any Solana token QR code, DexScreener QR, or Solana Pay link for an instant
-              buy-check before swapping.
-            </Text>
-            <Pressable
-              onPress={() => requestPermission()}
-              style={styles.allowBtn}
-            >
-              <Text style={styles.allowText}>Allow Camera</Text>
-            </Pressable>
-          </View>
-        ) : (
-          <View style={styles.cameraWrap}>
-            <CameraView
-              style={StyleSheet.absoluteFill}
-              facing="back"
-              barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-              onBarcodeScanned={handleBarcode}
-            />
-            <View style={styles.overlay}>
-              <View style={styles.reticle} />
-              <Text style={styles.hint}>Align QR code inside frame</Text>
-              {errorText ? <Text style={styles.errBanner}>{errorText}</Text> : null}
-            </View>
-          </View>
-        )}
-      </View>
+          <SafeAreaView style={styles.overlay} pointerEvents="box-none" edges={['top', 'bottom', 'left', 'right']}>
+            <LiquidGlassCard blurTarget={cameraBackdrop} style={styles.header} intensity={49} radius={23}>
+              <View style={styles.heading}>
+                <Text style={styles.title}>Scan QR code</Text>
+                <Text style={styles.subTitle}>Solana tokens and Solana Pay</Text>
+              </View>
+              <LiquidGlassButton compact label="Close" accessibilityLabel="Close QR scanner" onPress={onClose} />
+            </LiquidGlassCard>
+
+            {!permission?.granted ? (
+              <View style={styles.permissionStage}>
+                <LiquidGlassCard blurTarget={cameraBackdrop} style={styles.permissionCard} radius={24}>
+                  {!permission ? (
+                    <>
+                      <ActivityIndicator color={glassColors.mint} />
+                      <Text style={styles.info}>Checking camera permission…</Text>
+                    </>
+                  ) : (
+                    <>
+                      <Text style={styles.title}>Camera access needed</Text>
+                      <Text style={styles.info}>
+                        Allow camera access to scan token QR codes, DexScreener links or Solana Pay QR codes.
+                      </Text>
+                      <LiquidGlassButton variant="emerald" label="Allow camera" onPress={() => requestPermission()} />
+                    </>
+                  )}
+                </LiquidGlassCard>
+              </View>
+            ) : (
+              <>
+                <View style={styles.viewfinder} pointerEvents="none">
+                  <GlassReticle size={reticleSize} />
+                </View>
+
+                <LiquidGlassCard
+                  blurTarget={cameraBackdrop}
+                  style={styles.instruction}
+                  intensity={49}
+                  radius={errorText ? 23 : 999}
+                >
+                  <SymbolView
+                    name={{ android: 'qr_code_scanner', ios: 'qrcode.viewfinder', web: 'qr_code_scanner' }}
+                    size={20}
+                    tintColor={errorText ? glassColors.amber : glassColors.mint}
+                  />
+                  <Text style={[styles.hint, errorText && styles.error]} accessibilityLiveRegion="polite">
+                    {errorText ?? 'Align the QR code inside the frame'}
+                  </Text>
+                </LiquidGlassCard>
+              </>
+            )}
+          </SafeAreaView>
+        </View>
+      </SafeAreaProvider>
     </Modal>
   )
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#090D12' },
-  topBar: {
-    paddingTop: 52,
-    paddingHorizontal: 20,
-    paddingBottom: 16,
+  root: { flex: 1, backgroundColor: glassColors.canvas },
+  overlay: { flex: 1, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 20 },
+  header: {
+    width: '100%',
+    maxWidth: 500,
+    alignSelf: 'center',
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: '#1E293B',
+    gap: 12,
+    padding: 11,
+    paddingLeft: 15,
   },
-  topTitle: { color: '#F8FAFC', fontSize: 17, fontWeight: '700' },
-  closeBtn: {
-    backgroundColor: '#1E293B',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 10,
-  },
-  closeText: { color: '#E2E8F0', fontSize: 13, fontWeight: '600' },
-  centerBox: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 28, gap: 14 },
-  permTitle: { color: '#F8FAFC', fontSize: 20, fontWeight: '700' },
-  infoText: { color: '#94A3B8', fontSize: 14, textAlign: 'center', lineHeight: 20 },
-  allowBtn: {
-    marginTop: 8,
-    backgroundColor: '#10B981',
-    paddingHorizontal: 22,
-    paddingVertical: 12,
-    borderRadius: 14,
-  },
-  allowText: { color: '#052E16', fontSize: 15, fontWeight: '700' },
-  cameraWrap: { flex: 1, position: 'relative' },
-  overlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+  heading: { flex: 1, gap: 2 },
+  title: { color: glassColors.text, fontSize: 19, fontWeight: '800', letterSpacing: -0.3 },
+  subTitle: { color: glassColors.muted, fontSize: 12, lineHeight: 16 },
+  permissionStage: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  permissionCard: { width: '100%', maxWidth: 365, alignItems: 'center', gap: 12, padding: 18 },
+  info: { color: glassColors.muted, fontSize: 14, lineHeight: 20, textAlign: 'center' },
+  viewfinder: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  instruction: {
+    alignSelf: 'center',
+    maxWidth: 380,
+    minHeight: 48,
+    flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 24,
+    paddingHorizontal: 15,
+    paddingVertical: 10,
+    gap: 9,
   },
-  reticle: {
-    width: 240,
-    height: 240,
-    borderRadius: 24,
-    borderWidth: 3,
-    borderColor: '#10B981',
-    backgroundColor: 'rgba(16, 185, 129, 0.06)',
-  },
-  hint: {
-    marginTop: 18,
-    color: '#F8FAFC',
-    fontSize: 14,
-    fontWeight: '600',
-    backgroundColor: 'rgba(9, 13, 18, 0.72)',
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: 12,
-  },
-  errBanner: {
-    marginTop: 12,
-    color: '#FDE68A',
-    backgroundColor: 'rgba(120, 53, 15, 0.85)',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 10,
-    fontSize: 12,
-    textAlign: 'center',
-  },
+  hint: { flexShrink: 1, color: glassColors.text, fontSize: 13, fontWeight: '600', lineHeight: 18 },
+  error: { color: glassColors.amber },
 })
