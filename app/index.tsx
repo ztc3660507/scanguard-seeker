@@ -35,13 +35,11 @@ import { useNetwork } from '@/features/network/use-network'
 import {
   AttributionPill,
   attributionLabel,
-  colors,
   LiquidInteractiveCard,
   LiquidRow,
   LiquidSegmentedControl,
   LiquidSurfaceButton,
   PillButton,
-  surfaces,
 } from '@/components/liquid-glass'
 import { QrScannerModal } from '@/components/qr-scanner-modal'
 import { ScanResultCard } from '@/components/scan-result-card'
@@ -66,6 +64,7 @@ import {
   type TokenScanResult,
   type TrendingPayload,
 } from '@/lib/scanguard-api'
+import { themePreferences, useAppTheme } from '@/lib/theme'
 
 const tabs = [
   {
@@ -113,24 +112,9 @@ const quickTokenTags = new Map<string, MessageKey>([
   ['Native', 'scan.native'],
 ])
 
-const quickTokenColors = [
-  { fill: '#E9F8F1', text: '#0A563C' },
-  { fill: '#FFF1E3', text: '#753709' },
-  { fill: '#EAF3FF', text: '#19477E' },
-  { fill: '#F1EDFF', text: '#4A367F' },
-]
 const sectionGap = 22
 const dockSize = 60
 const dockGap = 12
-const screenGlass = {
-  backdropSource: 'screen',
-  theme: 'light',
-  glassEffectStyle: 'clear',
-  tintColor: 'rgba(255,255,255,0.06)',
-  blurRadius: 2.0,
-  refraction: true,
-  fallbackColor: 'rgba(255,255,255,0.42)',
-} as const
 const tabEntrance = FadeInDown.withInitialValues({ opacity: 0.7, transform: [{ translateY: 8 }] })
   .springify()
   .damping(19)
@@ -141,14 +125,17 @@ export default function HomeScreen() {
   const { account, connect, disconnect, connection, signMessage, signAndSendTransactions } = useMobileWallet()
   const { networks, selectedNetwork, setSelectedNetwork } = useNetwork()
   const { locale, setLocale, t } = useI18n()
+  const { preference, isDark, colors, surfaces, setPreference, toggleQuickTheme } = useAppTheme()
   const insets = useSafeAreaInsets()
   const { width, fontScale } = useWindowDimensions()
   const scrollView = useRef<ComponentRef<typeof ScrollView>>(null)
+  const themeCardRef = useRef<ComponentRef<typeof View>>(null)
   const scanFeedbackOffset = useRef(0)
   const revealScanOnLayout = useRef(false)
   const scanRequest = useRef(0)
   const walletAddress = account?.publicKey.toBase58()
   const balanceKey = `${selectedNetwork.id}:${walletAddress ?? ''}`
+  const screenGlass = colors.screenGlass
 
   const [tabIndex, setTabIndex] = useState(0)
   const [languageOpen, setLanguageOpen] = useState(false)
@@ -182,6 +169,12 @@ export default function HomeScreen() {
   }))
   const languageIndex = languages.findIndex(({ id }) => id === locale)
   const activeLanguage = languages[languageIndex]
+  const themeSegments = [
+    { id: 'system', label: t('theme.system') },
+    { id: 'light', label: t('theme.light') },
+    { id: 'dark', label: t('theme.dark') },
+  ] as const
+  const themeIndex = themePreferences.indexOf(preference)
 
   const toggleLanguage = () => {
     const next = !languageOpen
@@ -192,6 +185,18 @@ export default function HomeScreen() {
   const selectLanguage = (index: number) => {
     const language = languages[index]
     if (language) setLocale(language.id)
+  }
+
+  const selectThemeFromCard = (index: number) => {
+    const nextPref = themePreferences[index]
+    if (!nextPref) return
+    if (themeCardRef.current?.measureInWindow) {
+      themeCardRef.current.measureInWindow((x, y, w, h) => {
+        setPreference(nextPref, { x: x + w * ((index + 0.5) / themePreferences.length), y: y + h * 0.65 })
+      })
+    } else {
+      setPreference(nextPref)
+    }
   }
 
   const refreshTrending = useCallback(() => {
@@ -438,13 +443,19 @@ export default function HomeScreen() {
   }
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: colors.canvas }]}>
       <GlassBackdropSource
         name="screen"
         style={StyleSheet.absoluteFill}
         importantForAccessibility={scannerOpen ? 'no-hide-descendants' : 'auto'}
       >
-        <View pointerEvents="none" style={styles.ambientCanvas} />
+        <View
+          pointerEvents="none"
+          style={[
+            styles.ambientCanvas,
+            { backgroundColor: colors.canvas, experimental_backgroundImage: colors.ambientGradient },
+          ]}
+        />
         <ScrollView
           key={tab.id}
           ref={scrollView}
@@ -468,7 +479,7 @@ export default function HomeScreen() {
               }}
               tintColor={colors.blue}
               colors={[colors.blue]}
-              progressBackgroundColor={colors.white}
+              progressBackgroundColor={isDark ? '#181D2B' : colors.white}
               progressViewOffset={insets.top + 62}
             />
           }
@@ -476,25 +487,43 @@ export default function HomeScreen() {
           <View style={{ paddingLeft: left, paddingRight: right }}>
             <Animated.View entering={tabEntrance} style={styles.content}>
               <View style={styles.pageHeading}>
-                <Text accessibilityRole="header" style={styles.pageTitle}>
+                <Text accessibilityRole="header" style={[styles.pageTitle, { color: colors.ink }]}>
                   {t(tab.title)}
                 </Text>
-                <Text style={styles.body}>{t(tab.description)}</Text>
+                <Text style={[styles.body, { color: colors.muted }]}>{t(tab.description)}</Text>
                 <View>
                   <View style={styles.headingActions}>
                     <AttributionPill />
                     {tab.id === 'scan' && (
-                      <LiquidSurfaceButton
-                        accessibilityLabel={t('language.current', { language: activeLanguage.nativeName })}
-                        accessibilityState={{ expanded: languageOpen }}
-                        hitSlop={6}
-                        onPress={toggleLanguage}
-                        style={styles.languagePill}
-                      >
-                        <Ionicons name="globe-outline" size={15} color={colors.link} />
-                        <Text style={styles.languagePillText}>{activeLanguage.label}</Text>
-                        <Ionicons name={languageOpen ? 'chevron-up' : 'chevron-down'} size={12} color={colors.link} />
-                      </LiquidSurfaceButton>
+                      <>
+                        <LiquidSurfaceButton
+                          accessibilityLabel={t('language.current', { language: activeLanguage.nativeName })}
+                          accessibilityState={{ expanded: languageOpen }}
+                          hitSlop={6}
+                          onPress={toggleLanguage}
+                          style={styles.languagePill}
+                        >
+                          <Ionicons name="globe-outline" size={15} color={colors.link} />
+                          <Text style={[styles.languagePillText, { color: colors.link }]}>{activeLanguage.label}</Text>
+                          <Ionicons name={languageOpen ? 'chevron-up' : 'chevron-down'} size={12} color={colors.link} />
+                        </LiquidSurfaceButton>
+                        <LiquidSurfaceButton
+                          accessibilityLabel={t(isDark ? 'theme.toggleLight' : 'theme.toggleDark')}
+                          hitSlop={6}
+                          haptic={false}
+                          onPress={(event) => {
+                            const { pageX, pageY } = event.nativeEvent
+                            toggleQuickTheme({ x: pageX, y: pageY })
+                          }}
+                          style={styles.themePill}
+                        >
+                          <Ionicons
+                            name={isDark ? 'sunny-outline' : 'moon-outline'}
+                            size={15}
+                            color={isDark ? '#FCD34D' : colors.link}
+                          />
+                        </LiquidSurfaceButton>
+                      </>
                     )}
                   </View>
                   {tab.id === 'scan' && (
@@ -540,16 +569,16 @@ export default function HomeScreen() {
                   {scanLoading ? (
                     <View style={[surfaces.card, styles.feedbackCard]}>
                       <ActivityIndicator color={colors.blue} />
-                      <Text style={styles.feedbackText} accessibilityLiveRegion="polite">
+                      <Text style={[styles.feedbackText, { color: colors.muted }]} accessibilityLiveRegion="polite">
                         {t('scan.loading')}
                       </Text>
                     </View>
                   ) : null}
 
                   {scanError ? (
-                    <View style={[surfaces.card, styles.feedbackCard, styles.errorCard]}>
+                    <View style={[surfaces.card, styles.feedbackCard, { backgroundColor: colors.errorCardBg }]}>
                       <Ionicons name="alert-circle-outline" size={22} color={colors.red} />
-                      <Text style={styles.errorText} accessibilityLiveRegion="polite">
+                      <Text style={[styles.errorText, { color: colors.red }]} accessibilityLiveRegion="polite">
                         {t(scanError.key, scanError.values)}
                       </Text>
                     </View>
@@ -560,12 +589,12 @@ export default function HomeScreen() {
                   ) : null}
 
                   <View style={styles.section}>
-                    <Text accessibilityRole="header" style={styles.sectionTitle}>
+                    <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.ink }]}>
                       {t('scan.quickChecks')}
                     </Text>
                     <View style={styles.quickGrid}>
                       {quickList.map((token, index) => {
-                        const tokenColor = quickTokenColors[index % quickTokenColors.length]
+                        const tokenColor = colors.quickTokenColors[index % colors.quickTokenColors.length]
                         const tagKey = quickTokenTags.get(token.tag)
                         const tag = tagKey ? t(tagKey) : token.tag
                         return (
@@ -581,12 +610,12 @@ export default function HomeScreen() {
                                   {token.symbol}
                                 </Text>
                               </View>
-                              <Ionicons name="chevron-forward" size={15} color="#8E8E93" />
+                              <Ionicons name="chevron-forward" size={15} color={colors.chevron} />
                             </View>
-                            <Text style={styles.rowTitle} numberOfLines={1}>
+                            <Text style={[styles.rowTitle, { color: colors.ink }]} numberOfLines={1}>
                               {token.name}
                             </Text>
-                            <Text style={styles.meta}>{tag}</Text>
+                            <Text style={[styles.meta, { color: colors.muted }]}>{tag}</Text>
                           </LiquidInteractiveCard>
                         )
                       })}
@@ -595,7 +624,7 @@ export default function HomeScreen() {
 
                   {trending?.trending?.length ? (
                     <View style={styles.section}>
-                      <Text accessibilityRole="header" style={styles.sectionTitle}>
+                      <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.ink }]}>
                         {t('scan.trending')}
                       </Text>
                       <View style={[surfaces.card, styles.listCard]}>
@@ -610,10 +639,10 @@ export default function HomeScreen() {
                             style={styles.trendRow}
                           >
                             <View style={styles.rowDetails}>
-                              <Text style={styles.rowTitle} numberOfLines={1}>
+                              <Text style={[styles.rowTitle, { color: colors.ink }]} numberOfLines={1}>
                                 {pool.symbol}
                               </Text>
-                              <Text style={styles.meta}>
+                              <Text style={[styles.meta, { color: colors.muted }]}>
                                 {t('scan.poolActivity', {
                                   liquidity: formatUsdCompact(pool.liquidityUsd),
                                   volume: formatUsdCompact(pool.vol24hUsd),
@@ -621,15 +650,21 @@ export default function HomeScreen() {
                               </Text>
                             </View>
                             <View style={styles.trendNumbers}>
-                              <Text style={styles.trendPrice} numberOfLines={1} adjustsFontSizeToFit>
+                              <Text
+                                style={[styles.trendPrice, { color: colors.ink }]}
+                                numberOfLines={1}
+                                adjustsFontSizeToFit
+                              >
                                 {formatTokenPrice(pool.priceUsd)}
                               </Text>
-                              <Text style={[styles.change, { color: pool.change24h >= 0 ? '#0A563C' : colors.red }]}>
+                              <Text
+                                style={[styles.change, { color: pool.change24h >= 0 ? colors.positive : colors.red }]}
+                              >
                                 {pool.change24h >= 0 ? '+' : ''}
                                 {pool.change24h.toFixed(1)}%
                               </Text>
                             </View>
-                            <Ionicons name="chevron-forward" size={15} color="#8E8E93" />
+                            <Ionicons name="chevron-forward" size={15} color={colors.chevron} />
                           </LiquidRow>
                         ))}
                       </View>
@@ -642,10 +677,10 @@ export default function HomeScreen() {
                 <>
                   <View style={[surfaces.card, styles.card]}>
                     <View style={styles.cardHeading}>
-                      <View style={[styles.glyphTile, styles.blueTile]}>
+                      <View style={[styles.glyphTile, { backgroundColor: colors.blueTileBg }]}>
                         <Ionicons name="notifications-outline" size={23} color={colors.blue} />
                       </View>
-                      <Text accessibilityRole="header" style={styles.cardTitle}>
+                      <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.ink }]}>
                         {t('alerts.controls')}
                       </Text>
                     </View>
@@ -666,7 +701,7 @@ export default function HomeScreen() {
                       />
                     </View>
                     {alertBanner ? (
-                      <Text style={styles.statusText} accessibilityLiveRegion="polite">
+                      <Text style={[styles.statusText, { color: colors.link }]} accessibilityLiveRegion="polite">
                         {t(alertBanner.key, alertBanner.values)}
                       </Text>
                     ) : null}
@@ -675,14 +710,16 @@ export default function HomeScreen() {
                   {alerts.length === 0 ? (
                     <View style={[surfaces.card, styles.card, styles.emptyCard]}>
                       <Ionicons name="pricetag-outline" size={29} color={colors.link} />
-                      <Text accessibilityRole="header" style={styles.cardTitle}>
+                      <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.ink }]}>
                         {t('alerts.emptyTitle')}
                       </Text>
-                      <Text style={[styles.body, styles.centerText]}>{t('alerts.emptyDescription')}</Text>
+                      <Text style={[styles.body, styles.centerText, { color: colors.muted }]}>
+                        {t('alerts.emptyDescription')}
+                      </Text>
                     </View>
                   ) : (
                     <View style={styles.section}>
-                      <Text accessibilityRole="header" style={styles.sectionTitle}>
+                      <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.ink }]}>
                         {t('alerts.saved')}
                       </Text>
                       <View style={[surfaces.card, styles.listCard]}>
@@ -694,13 +731,13 @@ export default function HomeScreen() {
                               style={styles.alertDetail}
                             >
                               <View style={styles.rowDetails}>
-                                <Text style={styles.rowTitle}>{rule.symbol}</Text>
-                                <Text style={styles.body}>
+                                <Text style={[styles.rowTitle, { color: colors.ink }]}>{rule.symbol}</Text>
+                                <Text style={[styles.body, { color: colors.muted }]}>
                                   {t(rule.direction === 'below' ? 'alerts.below' : 'alerts.above', {
                                     price: formatTokenPrice(rule.targetPriceUsd),
                                   })}
                                 </Text>
-                                <Text style={styles.meta}>
+                                <Text style={[styles.meta, { color: colors.muted }]}>
                                   {t('alerts.lastPrice', { price: formatTokenPrice(rule.lastCheckedPriceUsd) })} ·{' '}
                                   {t(rule.triggeredAt ? 'alerts.triggered' : 'alerts.armed')}
                                 </Text>
@@ -728,14 +765,14 @@ export default function HomeScreen() {
                 <>
                   <View style={[surfaces.card, styles.card]}>
                     <View style={styles.cardHeading}>
-                      <View style={[styles.glyphTile, styles.blueTile]}>
+                      <View style={[styles.glyphTile, { backgroundColor: colors.blueTileBg }]}>
                         <Ionicons name="wallet-outline" size={23} color={colors.blue} />
                       </View>
-                      <Text accessibilityRole="header" style={styles.cardTitle}>
+                      <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.ink }]}>
                         {t('wallet.adapter')}
                       </Text>
                     </View>
-                    <Text style={styles.body}>{t('wallet.adapterDescription')}</Text>
+                    <Text style={[styles.body, { color: colors.muted }]}>{t('wallet.adapterDescription')}</Text>
 
                     <LiquidSegmentedControl
                       sourceName="wallet-networks"
@@ -761,19 +798,23 @@ export default function HomeScreen() {
                     ) : (
                       <>
                         <View style={[surfaces.inset, styles.balancePanel]}>
-                          <Text style={styles.meta}>{networkLabel(selectedNetwork, t)}</Text>
-                          <Text style={styles.balance}>
+                          <Text style={[styles.meta, { color: colors.muted }]}>{networkLabel(selectedNetwork, t)}</Text>
+                          <Text style={[styles.balance, { color: colors.ink }]}>
                             {walletBalanceSol !== null
                               ? `${walletBalanceSol.toFixed(4)} SOL`
                               : t('wallet.loadingBalance')}
                           </Text>
-                          <Text selectable accessibilityLabel={t('wallet.address')} style={styles.address}>
+                          <Text
+                            selectable
+                            accessibilityLabel={t('wallet.address')}
+                            style={[styles.address, { color: colors.muted }]}
+                          >
                             {walletAddress}
                           </Text>
                           <CopyWalletAddress key={walletAddress} address={walletAddress} />
                         </View>
-                        <View style={styles.seekerPanel}>
-                          <View style={[styles.glyphTile, styles.mintTile]}>
+                        <View style={[styles.seekerPanel, { backgroundColor: colors.seekerPanelBg }]}>
+                          <View style={[styles.glyphTile, { backgroundColor: colors.mintTileBg }]}>
                             <Ionicons
                               name={seekerBadge?.hasSeekerGenesisToken ? 'shield-checkmark' : 'shield-outline'}
                               size={23}
@@ -781,10 +822,10 @@ export default function HomeScreen() {
                             />
                           </View>
                           <View style={styles.rowDetails}>
-                            <Text style={styles.rowTitle}>
+                            <Text style={[styles.rowTitle, { color: colors.ink }]}>
                               {t(seekerBadge?.hasSeekerGenesisToken ? 'wallet.seekerVerified' : 'wallet.seekerCheck')}
                             </Text>
-                            <Text style={styles.meta}>
+                            <Text style={[styles.meta, { color: colors.muted }]}>
                               {seekerBadge
                                 ? t('wallet.seekerDetails', {
                                     tier: t(
@@ -825,23 +866,47 @@ export default function HomeScreen() {
                     )}
 
                     {walletMsg ? (
-                      <Text style={styles.statusText} accessibilityLiveRegion="polite">
+                      <Text style={[styles.statusText, { color: colors.link }]} accessibilityLiveRegion="polite">
                         {t(walletMsg.key, walletMsg.values)}
                       </Text>
                     ) : null}
                     <AttributionPill />
                   </View>
 
+                  <View ref={themeCardRef} collapsable={false} style={[surfaces.card, styles.card]}>
+                    <View style={styles.cardHeading}>
+                      <View style={[styles.glyphTile, { backgroundColor: colors.blueTileBg }]}>
+                        <Ionicons
+                          name={isDark ? 'moon-outline' : 'sunny-outline'}
+                          size={23}
+                          color={isDark ? '#FCD34D' : colors.blue}
+                        />
+                      </View>
+                      <View style={styles.rowDetails}>
+                        <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.ink }]}>
+                          {t('theme.title')}
+                        </Text>
+                        <Text style={[styles.meta, { color: colors.muted }]}>{t('theme.description')}</Text>
+                      </View>
+                    </View>
+                    <LiquidSegmentedControl
+                      sourceName="wallet-theme"
+                      segments={themeSegments}
+                      selectedIndex={themeIndex}
+                      onSelect={selectThemeFromCard}
+                    />
+                  </View>
+
                   <View style={[surfaces.card, styles.card]}>
                     <View style={styles.cardHeading}>
-                      <View style={[styles.glyphTile, styles.blueTile]}>
+                      <View style={[styles.glyphTile, { backgroundColor: colors.blueTileBg }]}>
                         <Ionicons name="globe-outline" size={23} color={colors.blue} />
                       </View>
                       <View style={styles.rowDetails}>
-                        <Text accessibilityRole="header" style={styles.cardTitle}>
+                        <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.ink }]}>
                           {t('language.title')}
                         </Text>
-                        <Text style={styles.meta}>{activeLanguage.nativeName}</Text>
+                        <Text style={[styles.meta, { color: colors.muted }]}>{activeLanguage.nativeName}</Text>
                       </View>
                     </View>
                     <LiquidSegmentedControl
@@ -853,10 +918,10 @@ export default function HomeScreen() {
                   </View>
 
                   <View style={[surfaces.card, styles.card]}>
-                    <Text accessibilityRole="header" style={styles.cardTitle}>
+                    <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.ink }]}>
                       {t('wallet.proxyTitle')}
                     </Text>
-                    <Text style={styles.body}>{t('wallet.proxyDescription')}</Text>
+                    <Text style={[styles.body, { color: colors.muted }]}>{t('wallet.proxyDescription')}</Text>
                     <View style={styles.proxyRow}>
                       <TextInput
                         value={proxyUrlDraft}
@@ -868,7 +933,7 @@ export default function HomeScreen() {
                         autoCapitalize="none"
                         autoCorrect={false}
                         keyboardType="url"
-                        style={[surfaces.inset, styles.proxyInput]}
+                        style={[surfaces.inset, styles.proxyInput, { color: colors.ink }]}
                       />
                       <PillButton
                         label={t('wallet.save')}
@@ -881,7 +946,7 @@ export default function HomeScreen() {
                       />
                     </View>
                     {proxySaved ? (
-                      <Text style={styles.statusText} accessibilityLiveRegion="polite">
+                      <Text style={[styles.statusText, { color: colors.link }]} accessibilityLiveRegion="polite">
                         {t('wallet.proxySaved')}
                       </Text>
                     ) : null}
@@ -906,19 +971,22 @@ export default function HomeScreen() {
         onAccessibilityAction={handleBrandPress}
         style={[styles.brandPill, { left, top, maxWidth: width - left - right - walletPillWidth - 8 }]}
       >
-        <View style={styles.brandMark}>
+        <View style={[styles.brandMark, { backgroundColor: colors.brandMarkBg }]}>
           <Ionicons name="shield-checkmark" size={17} color={colors.white} />
         </View>
         <View style={styles.brandCopy}>
           <View style={styles.brandLine}>
-            <Text style={styles.brandTitle} maxFontSizeMultiplier={1.2} numberOfLines={1}>
+            <Text style={[styles.brandTitle, { color: colors.ink }]} maxFontSizeMultiplier={1.2} numberOfLines={1}>
               ScanGuard
             </Text>
-            <Text style={styles.seekerTag} maxFontSizeMultiplier={1.1}>
+            <Text
+              style={[styles.seekerTag, { color: colors.seekerTagText, backgroundColor: colors.seekerTagBg }]}
+              maxFontSizeMultiplier={1.1}
+            >
               SEEKER
             </Text>
           </View>
-          <Text style={styles.brandAttribution} maxFontSizeMultiplier={1.2}>
+          <Text style={[styles.brandAttribution, { color: colors.muted }]} maxFontSizeMultiplier={1.2}>
             {attributionLabel}
           </Text>
         </View>
@@ -945,7 +1013,7 @@ export default function HomeScreen() {
         ) : (
           <Ionicons name={walletAddress ? 'wallet' : 'wallet-outline'} size={18} color={colors.blue} />
         )}
-        <Text style={styles.walletPillText} maxFontSizeMultiplier={1.15} numberOfLines={1}>
+        <Text style={[styles.walletPillText, { color: colors.ink }]} maxFontSizeMultiplier={1.15} numberOfLines={1}>
           {walletAddress ? `${walletAddress.slice(0, 4)}…${walletAddress.slice(-4)}` : t('wallet.connect')}
         </Text>
       </AndroidGlassView>
@@ -1053,6 +1121,7 @@ type ScanHeroProps = {
 
 function ScanHero({ mintInput, onChangeMint, onScan, onOpenCamera, onLayout, showArtwork }: ScanHeroProps) {
   const { t } = useI18n()
+  const { colors } = useAppTheme()
   const breath = useSharedValue(0)
   const lensMotion = useAnimatedStyle(() => ({ transform: [{ scale: 1 + 0.028 * breath.get() }] }))
 
@@ -1071,16 +1140,16 @@ function ScanHero({ mintInput, onChangeMint, onScan, onOpenCamera, onLayout, sho
   }, [breath, showArtwork])
 
   return (
-    <View style={styles.hero} onLayout={onLayout}>
+    <View style={[styles.hero, { backgroundColor: colors.heroBg }]} onLayout={onLayout}>
       <LinearGradient
-        colors={['#074B49', '#104578', '#203D86']}
+        colors={colors.heroGradient}
         locations={[0, 0.58, 1]}
         start={{ x: 0.08, y: 0 }}
         end={{ x: 0.96, y: 1 }}
         style={StyleSheet.absoluteFill}
       />
       <LinearGradient
-        colors={['rgba(3,44,58,0.26)', 'rgba(3,44,58,0)']}
+        colors={colors.heroOverlay}
         start={{ x: 0, y: 0.5 }}
         end={{ x: 1, y: 0.5 }}
         style={StyleSheet.absoluteFill}
@@ -1139,7 +1208,7 @@ function ScanHero({ mintInput, onChangeMint, onScan, onOpenCamera, onLayout, sho
           style={styles.searchInput}
         />
         <LiquidSurfaceButton accessibilityLabel={t('scan.submit')} onPress={onScan} style={styles.searchSubmit}>
-          <Ionicons name="arrow-forward" size={19} color={colors.link} />
+          <Ionicons name="arrow-forward" size={19} color="#093B70" />
         </LiquidSurfaceButton>
       </View>
     </View>
@@ -1147,17 +1216,10 @@ function ScanHero({ mintInput, onChangeMint, onScan, onOpenCamera, onLayout, sho
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.canvas },
+  screen: { flex: 1 },
   scroll: { flex: 1 },
   ambientCanvas: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: colors.canvas,
-    experimental_backgroundImage: [
-      'radial-gradient(ellipse 85% 43% at 13% 5%, rgba(160,208,255,0.66), rgba(202,228,255,0.26) 56%, transparent)',
-      'radial-gradient(ellipse 66% 35% at 94% 11%, rgba(170,239,224,0.57), transparent)',
-      'radial-gradient(ellipse 72% 31% at 18% 98%, rgba(167,227,248,0.68), transparent)',
-      'radial-gradient(ellipse 69% 36% at 93% 96%, rgba(194,185,252,0.61), transparent)',
-    ].join(', '),
   },
   content: { width: '100%', maxWidth: 620, alignSelf: 'center', gap: sectionGap },
   pageHeading: { gap: 6 },
@@ -1170,16 +1232,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
-  languagePillText: { color: colors.link, fontSize: 11, fontWeight: '700' },
+  languagePillText: { fontSize: 11, fontWeight: '700' },
+  themePill: {
+    minWidth: 34,
+    minHeight: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+  },
   languageDisclosure: { overflow: 'hidden' },
   languagePanel: { position: 'absolute', left: 0, right: 0, top: 0, paddingTop: 8 },
-  pageTitle: { color: colors.ink, fontSize: 32, fontWeight: '800', letterSpacing: -0.8 },
-  body: { color: colors.muted, fontSize: 14, lineHeight: 21 },
-  meta: { color: colors.muted, fontSize: 12, lineHeight: 17 },
+  pageTitle: { fontSize: 32, fontWeight: '800', letterSpacing: -0.8 },
+  body: { fontSize: 14, lineHeight: 21 },
+  meta: { fontSize: 12, lineHeight: 17 },
   centerText: { textAlign: 'center' },
   section: { gap: 10 },
-  sectionTitle: { color: colors.ink, fontSize: 23, fontWeight: '800', letterSpacing: -0.55 },
-  rowTitle: { color: colors.ink, fontSize: 15, fontWeight: '700', flexShrink: 1 },
+  sectionTitle: { fontSize: 23, fontWeight: '800', letterSpacing: -0.55 },
+  rowTitle: { fontSize: 15, fontWeight: '700', flexShrink: 1 },
   rowDetails: { flex: 1, gap: 3 },
   listCard: { padding: 7, gap: 5 },
 
@@ -1197,16 +1267,13 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#086D61',
     alignItems: 'center',
     justifyContent: 'center',
   },
   brandCopy: { flexShrink: 1, gap: 1 },
   brandLine: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  brandTitle: { color: colors.ink, fontSize: 15, fontWeight: '800', letterSpacing: -0.35, flexShrink: 1 },
+  brandTitle: { fontSize: 15, fontWeight: '800', letterSpacing: -0.35, flexShrink: 1 },
   seekerTag: {
-    color: '#105143',
-    backgroundColor: '#E1F5EC',
     fontSize: 8,
     letterSpacing: 0.4,
     fontWeight: '800',
@@ -1215,7 +1282,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     overflow: 'hidden',
   },
-  brandAttribution: { color: colors.muted, fontSize: 10, fontWeight: '500' },
+  brandAttribution: { fontSize: 10, fontWeight: '500' },
   walletPill: {
     position: 'absolute',
     minHeight: 50,
@@ -1225,7 +1292,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
   },
-  walletPillText: { flexShrink: 1, color: colors.ink, fontSize: 13, fontWeight: '700' },
+  walletPillText: { flexShrink: 1, fontSize: 13, fontWeight: '700' },
   dockAssembly: {
     position: 'absolute',
     direction: 'ltr',
@@ -1244,11 +1311,10 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     padding: 18,
     gap: 14,
-    backgroundColor: '#104578',
   },
   heroSpotlight: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   heroCopy: { flex: 1, gap: 7 },
-  heroTitle: { color: colors.white, fontSize: 29, fontWeight: '800', letterSpacing: -0.85, lineHeight: 32 },
+  heroTitle: { color: '#FFFFFF', fontSize: 29, fontWeight: '800', letterSpacing: -0.85, lineHeight: 32 },
   heroBody: { color: '#F0FCFF', fontSize: 14, lineHeight: 20 },
   heroLens: {
     width: '34%',
@@ -1286,19 +1352,18 @@ const styles = StyleSheet.create({
     paddingRight: 2,
     gap: 7,
   },
-  searchInput: { flex: 1, minWidth: 0, color: colors.white, fontSize: 14, paddingVertical: 9 },
+  searchInput: { flex: 1, minWidth: 0, color: '#FFFFFF', fontSize: 14, paddingVertical: 9 },
   searchSubmit: {
     minWidth: 44,
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(234,249,255,0.82)',
+    backgroundColor: 'rgba(234,249,255,0.88)',
   },
 
   feedbackCard: { flexDirection: 'row', gap: 10, alignItems: 'center', padding: 15 },
-  feedbackText: { flex: 1, color: colors.muted, fontSize: 14, lineHeight: 20 },
-  errorCard: { backgroundColor: '#FEF2F2' },
-  errorText: { flex: 1, color: colors.red, fontSize: 14, lineHeight: 20 },
+  feedbackText: { flex: 1, fontSize: 14, lineHeight: 20 },
+  errorText: { flex: 1, fontSize: 14, lineHeight: 20 },
   quickGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10 },
   quickToken: { width: '48.5%', padding: 13, gap: 3 },
   quickTokenTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 },
@@ -1306,28 +1371,25 @@ const styles = StyleSheet.create({
   tickerText: { fontWeight: '800', fontSize: 13, letterSpacing: -0.2 },
   trendRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 58, paddingVertical: 10 },
   trendNumbers: { alignItems: 'flex-end', maxWidth: '37%', gap: 2 },
-  trendPrice: { color: colors.ink, fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  trendPrice: { fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'] },
   change: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
 
   card: { padding: 16, gap: 12 },
   cardHeading: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  cardTitle: { color: colors.ink, fontSize: 19, fontWeight: '800', letterSpacing: -0.35, flexShrink: 1 },
+  cardTitle: { fontSize: 19, fontWeight: '800', letterSpacing: -0.35, flexShrink: 1 },
   glyphTile: { width: 42, height: 42, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-  blueTile: { backgroundColor: colors.sky },
-  mintTile: { backgroundColor: '#D9F6E7' },
   actionRow: { flexDirection: 'row', gap: 8 },
   action: { flex: 1 },
-  statusText: { color: colors.link, fontSize: 13, lineHeight: 19 },
+  statusText: { fontSize: 13, lineHeight: 19 },
   emptyCard: { alignItems: 'center', paddingVertical: 25 },
   alertRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 4 },
   alertDetail: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 10 },
 
   balancePanel: { borderRadius: 18, padding: 13, gap: 4 },
-  balance: { color: colors.ink, fontSize: 24, fontWeight: '800', fontVariant: ['tabular-nums'] },
-  address: { color: colors.muted, fontSize: 12, fontFamily: 'monospace' },
+  balance: { fontSize: 24, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  address: { fontSize: 12, fontFamily: 'monospace' },
   copyChip: { alignSelf: 'flex-start', marginTop: 4 },
   seekerPanel: {
-    backgroundColor: '#ECFDF5',
     borderRadius: 18,
     padding: 12,
     flexDirection: 'row',
@@ -1340,7 +1402,6 @@ const styles = StyleSheet.create({
     minWidth: 0,
     minHeight: 44,
     borderRadius: 14,
-    color: colors.ink,
     fontSize: 13,
     paddingHorizontal: 11,
     paddingVertical: 8,

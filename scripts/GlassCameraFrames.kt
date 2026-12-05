@@ -2,6 +2,7 @@ package expo.modules.camera.analyzers
 
 import android.graphics.Bitmap
 import android.graphics.ImageFormat
+import android.graphics.Matrix
 import android.os.SystemClock
 import android.util.Log
 import android.util.Size
@@ -29,12 +30,16 @@ internal class GlassCameraFrames(
       if (sample(image, size, pixels)) {
         Bitmap.createBitmap(pixels, size.width, size.height, Bitmap.Config.ARGB_8888)
       } else {
-        null
+        sampleViaToBitmap(image, size)
       }
     } catch (error: RuntimeException) {
       if (!reportedFailure) Log.w("GlassCameraFrames", "Unable to sample camera analysis frame", error)
       reportedFailure = true
-      null
+      try {
+        sampleViaToBitmap(image, size)
+      } catch (_: Throwable) {
+        null
+      }
     }
     frame?.let(publish)
   }
@@ -46,6 +51,50 @@ internal class GlassCameraFrames(
       if (width <= 0 || height <= 0) return null
       val scale = minOf(192f / width, 384f / height, 1f)
       return Size(maxOf(1, (width * scale).roundToInt()), maxOf(1, (height * scale).roundToInt()))
+    }
+
+    internal fun sampleViaToBitmap(image: ImageProxy, size: Size): Bitmap? {
+      val raw = try {
+        image.toBitmap()
+      } catch (_: Throwable) {
+        return null
+      }
+      val rotation = image.imageInfo.rotationDegrees
+      val upright = if (rotation != 0) {
+        val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
+        Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true).also {
+          if (it !== raw && !raw.isRecycled) raw.recycle()
+        }
+      } else {
+        raw
+      }
+      val targetAspect = size.width.toFloat() / size.height.toFloat()
+      val sourceAspect = upright.width.toFloat() / upright.height.toFloat()
+      val cropW: Int
+      val cropH: Int
+      if (sourceAspect > targetAspect) {
+        cropH = upright.height
+        cropW = (cropH * targetAspect).roundToInt().coerceIn(1, upright.width)
+      } else {
+        cropW = upright.width
+        cropH = (cropW / targetAspect).roundToInt().coerceIn(1, upright.height)
+      }
+      val cropX = ((upright.width - cropW) / 2).coerceAtLeast(0)
+      val cropY = ((upright.height - cropH) / 2).coerceAtLeast(0)
+      val cropped = if (cropX > 0 || cropY > 0 || cropW != upright.width || cropH != upright.height) {
+        Bitmap.createBitmap(upright, cropX, cropY, cropW, cropH).also {
+          if (it !== upright && !upright.isRecycled) upright.recycle()
+        }
+      } else {
+        upright
+      }
+      return if (cropped.width != size.width || cropped.height != size.height) {
+        Bitmap.createScaledBitmap(cropped, size.width, size.height, true).also {
+          if (it !== cropped && !cropped.isRecycled) cropped.recycle()
+        }
+      } else {
+        cropped
+      }
     }
 
     internal fun sample(image: ImageProxy, size: Size, pixels: IntArray): Boolean {

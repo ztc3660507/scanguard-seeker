@@ -7,16 +7,17 @@ import { TransactionMessage, VersionedTransaction } from '@solana/web3.js'
 import { createMemoInstruction } from '@solana/spl-memo'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
 import { useNetwork } from '@/features/network/use-network'
-import { attributionLabel, colors, LiquidRow, PillButton, surfaces } from '@/components/liquid-glass'
+import { attributionLabel, LiquidRow, PillButton } from '@/components/liquid-glass'
 import { type MessageKey, networkLabel, type Translate, useI18n } from '@/lib/i18n'
 import { formatPoolAge, formatTokenPrice, formatUsdCompact } from '@/lib/qr-parser'
 import type { TokenScanResult } from '@/lib/scanguard-api'
+import { useAppTheme } from '@/lib/theme'
 
 const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
-const verdictThemes = {
-  SAFE: { label: 'result.safe', accent: '#059669', fill: '#ECFDF5', track: '#A7E8D0', text: '#0A563C' },
-  CAUTION: { label: 'result.caution', accent: '#D97706', fill: '#FFFBEB', track: '#F7DEAA', text: '#753709' },
-  DANGER: { label: 'result.danger', accent: '#DC2626', fill: '#FEF2F2', track: '#F5C2C2', text: colors.red },
+const verdictLabelKeys = {
+  SAFE: 'result.safe',
+  CAUTION: 'result.caution',
+  DANGER: 'result.danger',
 } as const
 const dialTicks = Array.from({ length: 30 }, (_, index) => index * 12)
 
@@ -29,6 +30,7 @@ export function ScanResultCard({ result, onCreateAlert }: ScanResultCardProps) {
   const { account, connect, connection, signAndSendTransactions } = useMobileWallet()
   const { selectedNetwork } = useNetwork()
   const { locale, t } = useI18n()
+  const { colors, surfaces, isDark } = useAppTheme()
 
   const [stamping, setStamping] = useState(false)
   const [stampSig, setStampSig] = useState<string | null>(null)
@@ -87,51 +89,58 @@ export function ScanResultCard({ result, onCreateAlert }: ScanResultCardProps) {
 
   const explorerCluster = selectedNetwork.id.includes('devnet') ? '?cluster=devnet' : ''
 
-  const theme = verdictThemes[result.verdict.level]
+  const verdictTheme = colors.verdictThemes[result.verdict.level]
   const buySellSplit =
     result.sellPressurePct !== null && Number.isFinite(result.sellPressurePct)
       ? Math.max(0, Math.min(100, result.sellPressurePct))
       : null
   const sellPercent = buySellSplit === null ? null : Math.round(buySellSplit)
   const change = `${result.priceChange24h >= 0 ? '+' : ''}${result.priceChange24h.toFixed(2)}%`
+  const cautionColor = isDark ? '#FCD34D' : '#753709'
 
   return (
     <View style={[surfaces.card, styles.card]}>
       <View style={styles.header}>
         <View style={styles.tokenInfo}>
-          <Text accessibilityRole="header" style={styles.symbol} numberOfLines={1}>
+          <Text accessibilityRole="header" style={[styles.symbol, { color: colors.ink }]} numberOfLines={1}>
             {result.symbol}
           </Text>
-          <Text style={styles.name} numberOfLines={1}>
+          <Text style={[styles.name, { color: colors.muted }]} numberOfLines={1}>
             {result.name}
           </Text>
-          <Text style={styles.program}>{result.mintInfo.program}</Text>
+          <Text style={[styles.program, { color: colors.link, backgroundColor: colors.sky }]}>
+            {result.mintInfo.program}
+          </Text>
         </View>
         <View style={styles.priceInfo}>
-          <Text style={styles.price} numberOfLines={1} adjustsFontSizeToFit>
+          <Text style={[styles.price, { color: colors.ink }]} numberOfLines={1} adjustsFontSizeToFit>
             {formatTokenPrice(result.priceUsd)}
           </Text>
-          <Text style={[styles.change, { color: result.priceChange24h >= 0 ? '#0A563C' : colors.red }]}>
+          <Text style={[styles.change, { color: result.priceChange24h >= 0 ? colors.positive : colors.red }]}>
             {t('result.dayChange', { change })}
           </Text>
         </View>
       </View>
 
-      <View style={[styles.verdict, { backgroundColor: theme.fill }]}>
+      <View style={[styles.verdict, { backgroundColor: verdictTheme.fill }]}>
         <View style={styles.verdictSummary}>
-          <ScoreRing score={result.verdict.score} theme={theme} />
+          <ScoreRing score={result.verdict.score} theme={verdictTheme} />
           <View style={styles.verdictCopy}>
-            <Text style={[styles.verdictLevel, { color: theme.text }]}>{t(theme.label)}</Text>
-            <Text style={styles.verdictHeadline}>{result.verdict.headline}</Text>
+            <Text style={[styles.verdictLevel, { color: verdictTheme.text }]}>
+              {t(verdictLabelKeys[result.verdict.level])}
+            </Text>
+            <Text style={[styles.verdictHeadline, { color: colors.ink }]}>{result.verdict.headline}</Text>
             {result.gtScore !== null ? (
-              <Text style={styles.meta}>{t('result.gtScore', { score: result.gtScore.toFixed(0) })}</Text>
+              <Text style={[styles.meta, { color: colors.muted }]}>
+                {t('result.gtScore', { score: result.gtScore.toFixed(0) })}
+              </Text>
             ) : null}
           </View>
         </View>
         {result.verdict.reasons.map((reason, index) => (
           <View key={index} style={styles.reasonRow}>
-            <View style={[styles.reasonDot, { backgroundColor: theme.accent }]} />
-            <Text style={styles.reason}>{reason}</Text>
+            <View style={[styles.reasonDot, { backgroundColor: verdictTheme.accent }]} />
+            <Text style={[styles.reason, { color: colors.ink }]}>{reason}</Text>
           </View>
         ))}
       </View>
@@ -157,7 +166,7 @@ export function ScanResultCard({ result, onCreateAlert }: ScanResultCardProps) {
           <MetricTile
             label={t('result.mintAuthority')}
             detail={t('result.onChainBytes')}
-            {...authorityMetric(result.mintInfo.mintAuthorityRevoked, '#753709', t)}
+            {...authorityMetric(result.mintInfo.mintAuthorityRevoked, cautionColor, colors.positive, colors.muted, t)}
           />
           <MetricTile
             label={t('result.freezeAuthority')}
@@ -166,20 +175,20 @@ export function ScanResultCard({ result, onCreateAlert }: ScanResultCardProps) {
                 ? t('result.slot', { slot: result.mintInfo.slot.toLocaleString(locale) })
                 : 'Solana RPC'
             }
-            {...authorityMetric(result.mintInfo.freezeAuthorityRevoked, colors.red, t)}
+            {...authorityMetric(result.mintInfo.freezeAuthorityRevoked, colors.red, colors.positive, colors.muted, t)}
           />
         </View>
 
         <View style={[surfaces.inset, styles.pressureTile]}>
           <View style={styles.pressureRow}>
-            <Text style={styles.pressureTitle}>{t('result.buyVsSell')}</Text>
-            <Text style={styles.meta}>
+            <Text style={[styles.pressureTitle, { color: colors.ink }]}>{t('result.buyVsSell')}</Text>
+            <Text style={[styles.meta, { color: colors.muted }]}>
               {t(result.recentTradesCount === 1 ? 'result.recentTrade' : 'result.recentTrades', {
                 count: result.recentTradesCount,
               })}
             </Text>
           </View>
-          <View style={styles.pressureTrack}>
+          <View style={[styles.pressureTrack, { backgroundColor: colors.pressureTrackBg }]}>
             {buySellSplit !== null ? (
               <>
                 <View style={[styles.buyFill, { width: `${100 - buySellSplit}%` }]} />
@@ -188,13 +197,13 @@ export function ScanResultCard({ result, onCreateAlert }: ScanResultCardProps) {
             ) : null}
           </View>
           {sellPercent === null ? (
-            <Text style={styles.meta}>{t('result.noTradeSplit')}</Text>
+            <Text style={[styles.meta, { color: colors.muted }]}>{t('result.noTradeSplit')}</Text>
           ) : (
             <View style={styles.pressureRow}>
-              <Text style={[styles.pressureLegend, styles.buyText]}>
+              <Text style={[styles.pressureLegend, { color: colors.positive }]}>
                 {t('result.buys', { percent: 100 - sellPercent })}
               </Text>
-              <Text style={[styles.pressureLegend, styles.sellText]}>
+              <Text style={[styles.pressureLegend, { color: colors.red }]}>
                 {t('result.sells', { percent: sellPercent })}
               </Text>
             </View>
@@ -224,46 +233,64 @@ export function ScanResultCard({ result, onCreateAlert }: ScanResultCardProps) {
         <LiquidRow
           accessibilityRole="link"
           onPress={() => WebBrowser.openBrowserAsync(`https://explorer.solana.com/tx/${stampSig}${explorerCluster}`)}
-          style={styles.receipt}
+          style={[styles.receipt, { backgroundColor: colors.receiptBg }]}
         >
-          <Text style={styles.receiptTitle}>
+          <Text style={[styles.receiptTitle, { color: colors.link }]}>
             {t('result.receipt')} · {networkLabel(selectedNetwork, t)}
           </Text>
-          <Text style={styles.receiptSig} numberOfLines={1}>
+          <Text style={[styles.receiptSig, { color: colors.ink }]} numberOfLines={1}>
             {t('result.transaction', { signature: stampSig })}
           </Text>
           <View style={styles.receiptLink}>
-            <Text style={styles.receiptTitle}>{t('result.explorer')}</Text>
+            <Text style={[styles.receiptTitle, { color: colors.link }]}>{t('result.explorer')}</Text>
             <Ionicons name="open-outline" size={13} color={colors.link} />
           </View>
         </LiquidRow>
       ) : null}
       {stampErr ? (
-        <Text style={styles.error} accessibilityLiveRegion="polite">
+        <Text style={[styles.error, { color: colors.red }]} accessibilityLiveRegion="polite">
           {t(stampErr)}
         </Text>
       ) : null}
 
-      <View style={styles.footer}>
-        <Text style={styles.attribution}>{attributionLabel}</Text>
-        <Text style={styles.meta}>{t('result.proxy', { latency: result.latencyMs })}</Text>
+      <View style={[styles.footer, { borderTopColor: colors.hairline }]}>
+        <Text style={[styles.attribution, { color: colors.muted }]}>{attributionLabel}</Text>
+        <Text style={[styles.meta, { color: colors.muted }]}>{t('result.proxy', { latency: result.latencyMs })}</Text>
       </View>
     </View>
   )
 }
 
-function authorityMetric(revoked: boolean | null, activeColor: string, t: Translate) {
-  if (revoked === true) return { value: t('result.revoked'), color: '#0A563C' }
+function authorityMetric(
+  revoked: boolean | null,
+  activeColor: string,
+  revokedColor: string,
+  mutedColor: string,
+  t: Translate,
+) {
+  if (revoked === true) return { value: t('result.revoked'), color: revokedColor }
   if (revoked === false) return { value: t('result.active'), color: activeColor }
-  return { value: t('result.unverified'), color: colors.muted }
+  return { value: t('result.unverified'), color: mutedColor }
 }
 
-function ScoreRing({ score, theme }: { score: number; theme: (typeof verdictThemes)[keyof typeof verdictThemes] }) {
+function ScoreRing({
+  score,
+  theme,
+}: {
+  score: number
+  theme: { accent: string; fill: string; track: string; text: string }
+}) {
   const { t } = useI18n()
+  const { colors } = useAppTheme()
   const filled = Math.round((Math.min(100, Math.max(0, score)) / 100) * dialTicks.length)
 
   return (
-    <View accessible accessibilityRole="text" accessibilityLabel={t('result.score', { score })} style={styles.dial}>
+    <View
+      accessible
+      accessibilityRole="text"
+      accessibilityLabel={t('result.score', { score })}
+      style={[styles.dial, { backgroundColor: colors.dialBg }]}
+    >
       {dialTicks.map((angle, index) => (
         <View
           key={angle}
@@ -272,10 +299,10 @@ function ScoreRing({ score, theme }: { score: number; theme: (typeof verdictThem
           <View style={[styles.tick, { backgroundColor: index < filled ? theme.accent : theme.track }]} />
         </View>
       ))}
-      <Text style={styles.score} maxFontSizeMultiplier={1.25}>
+      <Text style={[styles.score, { color: colors.ink }]} maxFontSizeMultiplier={1.25}>
         {score}
       </Text>
-      <Text style={styles.scoreScale} maxFontSizeMultiplier={1.25}>
+      <Text style={[styles.scoreScale, { color: colors.muted }]} maxFontSizeMultiplier={1.25}>
         / 100
       </Text>
     </View>
@@ -293,11 +320,12 @@ function MetricTile({
   detail?: string
   color?: string
 }) {
+  const { colors, surfaces } = useAppTheme()
   return (
     <View style={[surfaces.inset, styles.metric]}>
-      <Text style={styles.metricLabel}>{label}</Text>
+      <Text style={[styles.metricLabel, { color: colors.muted }]}>{label}</Text>
       <Text style={[styles.metricValue, { color: color ?? colors.ink }]}>{value}</Text>
-      {detail ? <Text style={styles.meta}>{detail}</Text> : null}
+      {detail ? <Text style={[styles.meta, { color: colors.muted }]}>{detail}</Text> : null}
     </View>
   )
 }
@@ -306,11 +334,9 @@ const styles = StyleSheet.create({
   card: { padding: 15, gap: 14, borderRadius: 26 },
   header: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
   tokenInfo: { flex: 1, alignItems: 'flex-start', gap: 2 },
-  symbol: { color: colors.ink, fontSize: 25, fontWeight: '800', letterSpacing: -0.55 },
-  name: { color: colors.muted, fontSize: 13 },
+  symbol: { fontSize: 25, fontWeight: '800', letterSpacing: -0.55 },
+  name: { fontSize: 13 },
   program: {
-    color: colors.link,
-    backgroundColor: colors.sky,
     borderRadius: 8,
     overflow: 'hidden',
     paddingHorizontal: 7,
@@ -319,35 +345,33 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   priceInfo: { alignItems: 'flex-end', maxWidth: '50%', gap: 3 },
-  price: { color: colors.ink, fontSize: 22, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  price: { fontSize: 22, fontWeight: '700', fontVariant: ['tabular-nums'] },
   change: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
   verdict: { gap: 8, borderRadius: 19, padding: 12 },
   verdictSummary: { flexDirection: 'row', alignItems: 'center', gap: 11, marginBottom: 3 },
   verdictCopy: { flex: 1, gap: 3 },
   verdictLevel: { fontWeight: '800', fontSize: 12, letterSpacing: 0.6 },
-  verdictHeadline: { color: colors.ink, fontWeight: '800', fontSize: 17, lineHeight: 22 },
+  verdictHeadline: { fontWeight: '800', fontSize: 17, lineHeight: 22 },
   dial: {
     width: 78,
     height: 78,
     justifyContent: 'center',
     alignItems: 'center',
     borderRadius: 39,
-    backgroundColor: 'rgba(255,255,255,0.74)',
   },
   tickAnchor: { alignItems: 'center', paddingTop: 4 },
   tick: { width: 2, height: 5, borderRadius: 2 },
   score: {
-    color: colors.ink,
     fontSize: 26,
     fontWeight: '800',
     fontVariant: ['tabular-nums'],
     includeFontPadding: false,
   },
-  scoreScale: { color: colors.muted, fontSize: 10, fontWeight: '700', includeFontPadding: false },
-  meta: { color: colors.muted, fontSize: 11.5, lineHeight: 16 },
+  scoreScale: { fontSize: 10, fontWeight: '700', includeFontPadding: false },
+  meta: { fontSize: 11.5, lineHeight: 16 },
   reasonRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 7 },
   reasonDot: { width: 5, height: 5, borderRadius: 3, marginTop: 7 },
-  reason: { flex: 1, color: colors.ink, fontSize: 13, lineHeight: 19 },
+  reason: { flex: 1, fontSize: 13, lineHeight: 19 },
   metrics: { gap: 8 },
   metricRow: { flexDirection: 'row', gap: 8 },
   metric: {
@@ -358,7 +382,7 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
     gap: 3,
   },
-  metricLabel: { color: colors.muted, fontSize: 12, fontWeight: '600' },
+  metricLabel: { fontSize: 12, fontWeight: '600' },
   metricValue: { fontSize: 16, fontWeight: '800', fontVariant: ['tabular-nums'] },
   pressureTile: { borderRadius: 15, padding: 11, gap: 7 },
   pressureRow: {
@@ -368,21 +392,19 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 5,
   },
-  pressureTitle: { color: colors.ink, fontSize: 14, fontWeight: '700' },
-  pressureTrack: { flexDirection: 'row', height: 8, borderRadius: 999, backgroundColor: '#E5E5EA', overflow: 'hidden' },
+  pressureTitle: { fontSize: 14, fontWeight: '700' },
+  pressureTrack: { flexDirection: 'row', height: 8, borderRadius: 999, overflow: 'hidden' },
   buyFill: { backgroundColor: '#34C759' },
   sellFill: { backgroundColor: '#FF3B30' },
   pressureLegend: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  buyText: { color: '#0A563C' },
-  sellText: { color: colors.red },
   actions: { gap: 8 },
   actionRow: { flexDirection: 'row', gap: 8 },
   action: { flex: 1 },
-  receipt: { backgroundColor: 'rgba(233,246,255,0.74)', padding: 11, gap: 4 },
-  receiptTitle: { color: colors.link, fontWeight: '700', fontSize: 12 },
-  receiptSig: { color: colors.ink, fontSize: 11, fontFamily: 'monospace' },
+  receipt: { padding: 11, gap: 4 },
+  receiptTitle: { fontWeight: '700', fontSize: 12 },
+  receiptSig: { fontSize: 11, fontFamily: 'monospace' },
   receiptLink: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  error: { color: colors.red, fontSize: 13, lineHeight: 18 },
+  error: { fontSize: 13, lineHeight: 18 },
   footer: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -391,7 +413,6 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingTop: 9,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.hairline,
   },
-  attribution: { color: colors.muted, fontSize: 11.5, fontWeight: '700' },
+  attribution: { fontSize: 11.5, fontWeight: '700' },
 })

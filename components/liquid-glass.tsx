@@ -6,6 +6,7 @@ import {
   StyleSheet,
   Text,
   View,
+  type GestureResponderEvent,
   type PressableProps,
   type StyleProp,
   type ViewStyle,
@@ -15,50 +16,29 @@ import { AndroidGlassTabs, GlassBackdropSource } from 'expo-android-glass-view'
 import * as Haptics from 'expo-haptics'
 import * as WebBrowser from 'expo-web-browser'
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated'
+import { lightPalette, useAppTheme } from '@/lib/theme'
 
-export const colors = {
-  canvas: '#F2F2F7',
-  sky: '#EAF3FF',
-  white: '#FFFFFF',
-  tile: '#F5F5F7',
-  ink: '#1D1D1F',
-  muted: '#373743',
-  hairline: 'rgba(27,46,82,0.09)',
-  blue: '#007AFF',
-  link: '#093B70',
-  green: '#087354',
-  red: '#912631',
-} as const
+export const colors = lightPalette
 
 export const attributionLabel = 'Data by CoinGecko API'
 export const liquidSpring = { damping: 13, stiffness: 320, mass: 0.75 } as const
 
 export const surfaces = StyleSheet.create({
   card: {
-    backgroundColor: 'rgba(255,255,255,0.78)',
+    backgroundColor: lightPalette.cardBg,
     borderRadius: 24,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.hairline,
-    borderTopColor: 'rgba(255,255,255,0.97)',
-    boxShadow: '0 4px 14px rgba(42,62,108,0.09)',
+    borderColor: lightPalette.hairline,
+    borderTopColor: lightPalette.cardTopBorder,
+    boxShadow: lightPalette.cardShadow,
   },
   inset: {
-    backgroundColor: 'rgba(230,240,252,0.48)',
+    backgroundColor: lightPalette.insetBg,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.hairline,
-    borderTopColor: colors.white,
+    borderColor: lightPalette.hairline,
+    borderTopColor: lightPalette.insetTopBorder,
   },
 })
-
-const pillColors = {
-  blue: { fill: 'rgba(170,214,255,0.88)', text: '#092E5E' },
-  ink: { fill: 'rgba(14,27,47,0.96)', text: colors.white },
-  green: { fill: 'rgba(171,238,200,0.85)', text: '#143B2C' },
-  white: { fill: 'rgba(255,255,255,0.88)', text: '#073F49' },
-  soft: { fill: 'rgba(225,241,255,0.83)', text: colors.link },
-  quiet: { fill: 'rgba(237,242,249,0.72)', text: colors.ink },
-  danger: { fill: 'rgba(255,231,233,0.82)', text: '#852333' },
-} as const
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable)
 
@@ -76,7 +56,7 @@ function confirmHaptic() {
 
 type LiquidSurfaceButtonProps = Omit<PressableProps, 'children' | 'style' | 'onPress'> & {
   children: React.ReactNode
-  onPress: () => void
+  onPress: (event: GestureResponderEvent) => void
   style?: StyleProp<ViewStyle>
   radius?: number
   haptic?: Haptics.ImpactFeedbackStyle | false
@@ -91,6 +71,7 @@ export function LiquidSurfaceButton({
   haptic = Haptics.ImpactFeedbackStyle.Heavy,
   ...props
 }: LiquidSurfaceButtonProps) {
+  const { colors: themeColors } = useAppTheme()
   const reducedMotion = useReducedMotion()
   const origin = useRef<{ pageX: number; pageY: number; localX: number; localY: number } | null>(null)
   const press = useSharedValue(0)
@@ -147,14 +128,30 @@ export function LiquidSurfaceButton({
         leanX.set(withSpring(0, liquidSpring))
         leanY.set(withSpring(0, liquidSpring))
       }}
-      onPress={() => {
+      onPress={(event) => {
         if (haptic) impact(haptic)
-        onPress()
+        onPress(event)
       }}
-      style={[styles.surface, { borderRadius: radius }, style, disabled && styles.dimmed, motion]}
+      style={[
+        styles.surface,
+        {
+          borderRadius: radius,
+          borderColor: themeColors.hairline,
+          borderTopColor: themeColors.surfaceTopBorder,
+          backgroundColor: themeColors.surfaceBg,
+        },
+        style,
+        disabled && styles.dimmed,
+        motion,
+      ]}
     >
-      <View pointerEvents="none" style={[styles.sheen, { borderRadius: radius }]}>
-        <Animated.View style={[styles.fingerGlow, glow]} />
+      <View
+        pointerEvents="none"
+        style={[styles.sheen, { borderRadius: radius, experimental_backgroundImage: themeColors.sheenGradient }]}
+      >
+        <Animated.View
+          style={[styles.fingerGlow, { experimental_backgroundImage: themeColors.fingerGlowGradient }, glow]}
+        />
       </View>
       {children}
     </AnimatedPressable>
@@ -162,12 +159,16 @@ export function LiquidSurfaceButton({
 }
 
 export function LiquidInteractiveCard({ style, ...props }: LiquidSurfaceButtonProps) {
-  return <LiquidSurfaceButton radius={24} {...props} style={[surfaces.card, style]} />
+  const { surfaces: themeSurfaces } = useAppTheme()
+  return <LiquidSurfaceButton radius={24} {...props} style={[themeSurfaces.card, style]} />
 }
 
 export function LiquidRow({ style, ...props }: LiquidSurfaceButtonProps) {
-  return <LiquidSurfaceButton radius={15} {...props} style={[surfaces.inset, styles.row, style]} />
+  const { surfaces: themeSurfaces } = useAppTheme()
+  return <LiquidSurfaceButton radius={15} {...props} style={[themeSurfaces.inset, styles.row, style]} />
 }
+
+type PillVariant = keyof typeof lightPalette.pillColors
 
 type PillButtonProps = Pick<
   LiquidSurfaceButtonProps,
@@ -175,7 +176,7 @@ type PillButtonProps = Pick<
 > & {
   label: string
   icon?: ComponentProps<typeof Ionicons>['name']
-  variant?: keyof typeof pillColors
+  variant?: PillVariant
   busy?: boolean
   selected?: boolean
 }
@@ -192,7 +193,8 @@ export function PillButton({
   haptic,
   style,
 }: PillButtonProps) {
-  const palette = pillColors[variant]
+  const { colors: themeColors } = useAppTheme()
+  const palette = themeColors.pillColors[variant]
 
   return (
     <LiquidSurfaceButton
@@ -201,7 +203,7 @@ export function PillButton({
       disabled={disabled || busy}
       onPress={onPress}
       haptic={haptic}
-      style={[styles.pill, { backgroundColor: palette.fill }, style]}
+      style={[styles.pill, { backgroundColor: palette.fill, boxShadow: themeColors.pillShadow }, style]}
     >
       {busy ? (
         <ActivityIndicator size="small" color={palette.text} />
@@ -214,22 +216,25 @@ export function PillButton({
 }
 
 export function AttributionPill() {
+  const { colors: themeColors } = useAppTheme()
   return (
     <LiquidSurfaceButton
       accessibilityRole="link"
       hitSlop={6}
       onPress={() => WebBrowser.openBrowserAsync('https://www.coingecko.com/en/api')}
-      style={styles.attribution}
+      style={[
+        styles.attribution,
+        { backgroundColor: themeColors.attributionBg, boxShadow: themeColors.attributionShadow },
+      ]}
     >
-      <Text style={styles.attributionText}>{attributionLabel}</Text>
-      <Ionicons name="open-outline" size={12} color={colors.link} />
+      <Text style={[styles.attributionText, { color: themeColors.link }]}>{attributionLabel}</Text>
+      <Ionicons name="open-outline" size={12} color={themeColors.link} />
     </LiquidSurfaceButton>
   )
 }
 
 const backdropBleedX = 64
 const backdropBleedY = 28
-const segmentSurfaceColor = '#F8FBFF'
 
 type SegmentedControlProps = {
   segments: readonly { id: string; label: string; accessibilityLabel?: string }[]
@@ -239,33 +244,54 @@ type SegmentedControlProps = {
 }
 
 export function LiquidSegmentedControl({ segments, selectedIndex, onSelect, sourceName }: SegmentedControlProps) {
+  const { colors: themeColors } = useAppTheme()
   const id = useId()
   const backdropName = sourceName ?? `segments-${id}`
   const android = Platform.OS === 'android'
 
   return (
-    <View style={[styles.segmentSurface, segments.length === 2 && styles.twoSegmentSurface]}>
+    <View
+      style={[
+        styles.segmentSurface,
+        { backgroundColor: themeColors.segmentSurfaceBg },
+        segments.length === 2 && styles.twoSegmentSurface,
+      ]}
+    >
       <View collapsable={false} style={styles.segmented}>
         {android && (
-          <GlassBackdropSource name={backdropName} pointerEvents="none" style={styles.segmentBackdrop}>
-            <View style={[styles.trackGlass, styles.backdropTrack]} />
+          <GlassBackdropSource
+            name={backdropName}
+            pointerEvents="none"
+            style={[styles.segmentBackdrop, { backgroundColor: themeColors.segmentSurfaceBg }]}
+          >
+            <View
+              style={[
+                styles.trackGlass,
+                styles.backdropTrack,
+                {
+                  backgroundColor: themeColors.segmentTrackBg,
+                  experimental_backgroundImage: themeColors.segmentTrackGradient,
+                },
+              ]}
+            />
           </GlassBackdropSource>
         )}
         <AndroidGlassTabs
           backdropSource={backdropName}
-          glassEffectStyle="clear"
-          theme="light"
-          tintColor="rgba(255,255,255,0.14)"
-          blurRadius={2.2}
-          refraction
-          accentColor={colors.link}
-          fallbackColor="rgba(244,248,255,0.88)"
+          {...themeColors.segmentedGlass}
           selectedIndex={selectedIndex}
           onTabSelected={(index) => {
             if (!android) confirmHaptic()
             if (segments[index] && index !== selectedIndex) onSelect(index)
           }}
-          style={[styles.segmentTabs, !android && styles.trackGlass]}
+          style={[
+            styles.segmentTabs,
+            !android && {
+              ...styles.trackGlass,
+              backgroundColor: themeColors.segmentTrackBg,
+              experimental_backgroundImage: themeColors.segmentTrackGradient,
+            },
+          ]}
         >
           {segments.map((segment, index) => (
             <View
@@ -279,7 +305,11 @@ export function LiquidSegmentedControl({ segments, selectedIndex, onSelect, sour
               style={styles.segment}
             >
               <Text
-                style={[styles.segmentLabel, !android && index === selectedIndex && styles.activeSegment]}
+                style={[
+                  styles.segmentLabel,
+                  { color: themeColors.ink },
+                  !android && index === selectedIndex && { color: themeColors.link },
+                ]}
                 maxFontSizeMultiplier={1.3}
                 numberOfLines={1}
                 adjustsFontSizeToFit
@@ -297,14 +327,10 @@ export function LiquidSegmentedControl({ segments, selectedIndex, onSelect, sour
 const styles = StyleSheet.create({
   surface: {
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.hairline,
-    borderTopColor: 'rgba(255,255,255,0.9)',
-    backgroundColor: 'rgba(250,253,255,0.74)',
   },
   sheen: {
     ...StyleSheet.absoluteFill,
     overflow: 'hidden',
-    experimental_backgroundImage: 'linear-gradient(165deg, rgba(255,255,255,0.19), rgba(255,255,255,0) 55%)',
   },
   fingerGlow: {
     position: 'absolute',
@@ -312,7 +338,6 @@ const styles = StyleSheet.create({
     left: 0,
     width: 104,
     height: 104,
-    experimental_backgroundImage: 'radial-gradient(circle closest-side, rgba(255,255,255,0.28), transparent)',
   },
   row: { paddingHorizontal: 10 },
   pill: {
@@ -323,7 +348,6 @@ const styles = StyleSheet.create({
     gap: 7,
     paddingHorizontal: 13,
     paddingVertical: 9,
-    boxShadow: '0 3px 9px rgba(35,62,106,0.11)',
   },
   pillText: { flexShrink: 1, fontSize: 14, fontWeight: '700', textAlign: 'center' },
   dimmed: { opacity: 0.65 },
@@ -333,13 +357,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: 'rgba(234,245,255,0.72)',
     paddingHorizontal: 10,
     paddingVertical: 6,
-    boxShadow: '0 2px 7px rgba(39,62,104,0.08)',
   },
-  attributionText: { color: colors.link, fontSize: 11, fontWeight: '700', flexShrink: 1 },
-  // The outer surface has room for the expanded droplet. The source can record past its edges.
+  attributionText: { fontSize: 11, fontWeight: '700', flexShrink: 1 },
   segmentSurface: {
     alignSelf: 'center',
     width: '100%',
@@ -348,7 +369,6 @@ const styles = StyleSheet.create({
     paddingVertical: 22,
     borderRadius: 22,
     overflow: 'hidden',
-    backgroundColor: segmentSurfaceColor,
   },
   twoSegmentSurface: { maxWidth: 320, paddingHorizontal: 46 },
   segmented: { direction: 'ltr', overflow: 'visible' },
@@ -359,12 +379,9 @@ const styles = StyleSheet.create({
     bottom: -backdropBleedY,
     left: -backdropBleedX,
     right: -backdropBleedX,
-    backgroundColor: segmentSurfaceColor,
   },
   trackGlass: {
     borderRadius: 999,
-    backgroundColor: '#E6ECFA',
-    experimental_backgroundImage: 'linear-gradient(105deg, #DCEAFB, #E5F5F3 55%, #E6E6FB)',
   },
   backdropTrack: {
     position: 'absolute',
@@ -373,7 +390,6 @@ const styles = StyleSheet.create({
     left: backdropBleedX,
     right: backdropBleedX,
   },
-  segment: { alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
-  segmentLabel: { width: '100%', textAlign: 'center', color: colors.muted, fontSize: 14, fontWeight: '800' },
-  activeSegment: { color: colors.link },
+  segment: { alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
+  segmentLabel: { fontSize: 13, fontWeight: '700', textAlign: 'center', includeFontPadding: false },
 })

@@ -32,7 +32,7 @@ const patches = [
         `  private val droplet = GlassThumb(
     density = resources.displayMetrics.density,
     fill = { p ->
-      val opacity = if (theme == GlassTheme.LIGHT) 0.06f * (1f - p) + 0.02f * p else 0.10f * (1f - p) + 0.03f * p
+      val opacity = if (theme == GlassTheme.LIGHT) 0.06f * (1f - p) + 0.02f * p else 0.14f * (1f - p) + 0.04f * p
       val alpha = (255 * opacity).roundToInt().coerceIn(0, 255)`,
       ],
       [
@@ -390,6 +390,42 @@ import android.view.HapticFeedbackConstants
     ],
   ],
   [
+    `${glass}/ExpoAndroidGlassViewModule.kt`,
+    [
+      [
+        'import expo.modules.kotlin.modules.Module\n',
+        'import expo.modules.kotlin.Promise\nimport expo.modules.kotlin.modules.Module\n',
+      ],
+      [
+        '    /** Lab: force the capture path even where the platform backdrop exists. */\n    Function("setForceCapture") { force: Boolean -> BackdropApi.forceCapture = force }',
+        `    /** Lab: force the capture path even where the platform backdrop exists. */
+    Function("setForceCapture") { force: Boolean -> BackdropApi.forceCapture = force }
+
+    AsyncFunction("captureThemeSnapshot") { promise: Promise ->
+      val activity = appContext.currentActivity
+      if (activity == null) {
+        promise.resolve(false)
+        return@AsyncFunction
+      }
+      activity.runOnUiThread {
+        promise.resolve(ThemeRevealOverlay.capture(activity))
+      }
+    }
+
+    AsyncFunction("playCircularReveal") { xDp: Double, yDp: Double, durationMs: Double, contract: Boolean, promise: Promise ->
+      val activity = appContext.currentActivity
+      if (activity == null) {
+        promise.resolve(false)
+        return@AsyncFunction
+      }
+      activity.runOnUiThread {
+        promise.resolve(ThemeRevealOverlay.play(activity, xDp.toFloat(), yDp.toFloat(), durationMs.toLong(), contract))
+      }
+    }`,
+      ],
+    ],
+  ],
+  [
     `${glass}/GlassBackdropSource.kt`,
     [
       [
@@ -403,6 +439,7 @@ import android.graphics.RenderNode
 import android.os.Build
 import android.view.Choreographer
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewTreeObserver
 `,
       ],
@@ -424,16 +461,37 @@ import android.view.ViewTreeObserver
 
   private var liveRefreshRunning = false
   private var cameraFrameRecorded = false
+  private var lastRecordedCameraFrame: Bitmap? = null
   private val cameraPaint = Paint(Paint.FILTER_BITMAP_FLAG)
   private val cameraDst = RectF()
 
-  private fun cameraFrame(): Bitmap? {
-    for (index in 0 until childCount) {
-      val child = getChildAt(index)
-      val frame = child.getTag(${cameraFrameTag}) as? Bitmap ?: continue
-      if (child.visibility == VISIBLE && !frame.isRecycled) return frame
+  private fun findCameraFrame(root: View): Bitmap? {
+    val own = root.getTag(${cameraFrameTag}) as? Bitmap
+    if (own != null && root.visibility == VISIBLE && !own.isRecycled) return own
+    if (root is ViewGroup) {
+      for (index in 0 until root.childCount) {
+        findCameraFrame(root.getChildAt(index))?.let { return it }
+      }
     }
     return null
+  }
+
+  private fun cameraFrame(): Bitmap? = findCameraFrame(this)
+
+  private fun recordCameraBitmap(frame: Bitmap): Boolean {
+    val node = captureNode ?: return false
+    if (width == 0 || height == 0 || frame.isRecycled) return false
+    node.setPosition(0, 0, width, height)
+    val recording = node.beginRecording()
+    try {
+      cameraDst.set(0f, 0f, width.toFloat(), height.toFloat())
+      recording.drawBitmap(frame, null, cameraDst, cameraPaint)
+    } finally {
+      node.endRecording()
+    }
+    lastRecordedCameraFrame = frame
+    cameraFrameRecorded = true
+    return true
   }
 
   internal val hasCameraFrame: Boolean
@@ -443,7 +501,17 @@ import android.view.ViewTreeObserver
     override fun doFrame(frameTimeNanos: Long) {
       if (!liveRefreshRunning) return
       val name = sourceName ?: return
-      invalidate()
+      if (name == "camera") {
+        val frame = cameraFrame()
+        if (frame != null && (frame !== lastRecordedCameraFrame || !cameraFrameRecorded)) {
+          if (recordCameraBitmap(frame)) {
+            invalidate()
+            GlassSources.sourceRedrawn(name)
+          }
+        }
+      } else {
+        invalidate()
+      }
       if (liveRefreshRunning && sourceName == name) Choreographer.getInstance().postFrameCallback(this)
     }
   }
@@ -458,7 +526,7 @@ import android.view.ViewTreeObserver
 
   private fun startLiveRefresh() {
     val name = sourceName ?: return
-    if (liveRefreshRunning || !name.startsWith("live")) return
+    if (liveRefreshRunning || (name != "camera" && !name.startsWith("live"))) return
     liveRefreshRunning = true
     Choreographer.getInstance().postFrameCallback(liveFrame)
   }
@@ -486,6 +554,7 @@ import android.view.ViewTreeObserver
     viewTreeObserver.removeOnScrollChangedListener(scrollListener)
     if (sourceName == "camera") {
       cameraFrameRecorded = false
+      lastRecordedCameraFrame = null
       captureNode?.discardDisplayList()
     }
     sourceName?.let { GlassSources.unregister(it, this) }`,
@@ -505,6 +574,7 @@ import android.view.ViewTreeObserver
         cameraFrame()?.let { frame ->
           cameraDst.set(0f, 0f, width.toFloat(), height.toFloat())
           recording.drawBitmap(frame, null, cameraDst, cameraPaint)
+          lastRecordedCameraFrame = frame
           cameraFrameRecorded = true
         }
       } else {
@@ -566,12 +636,21 @@ import android.view.ViewTreeObserver
   private val previewFallback = Runnable { refreshGlassPreviewFallback() }
 
   private var previewView = PreviewView(context).apply {
+    implementationMode = PreviewView.ImplementationMode.COMPATIBLE
     elevation = 0f
   }
 
   private fun publishGlassFrame(frame: Bitmap?) {
     lastPublishedFrameMs = if (frame != null) SystemClock.uptimeMillis() else 0L
     setTag(${cameraFrameTag}, frame)
+    var ancestor = parent
+    while (ancestor is View) {
+      if (ancestor.javaClass.simpleName == "GlassBackdropSource") {
+        ancestor.invalidate()
+        return
+      }
+      ancestor = ancestor.parent
+    }
     (parent as? View)?.invalidate()
   }
 
@@ -579,28 +658,26 @@ import android.view.ViewTreeObserver
     glassHandler.removeCallbacks(previewFallback)
     if (!useGlassCamera || !isAttachedToWindow) return
     lastAnalysisFrameMs = null
-    glassHandler.postDelayed(previewFallback, 600L)
+    glassHandler.postDelayed(previewFallback, 450L)
   }
 
   private fun refreshGlassPreviewFallback() {
     if (!useGlassCamera || !isAttachedToWindow) return
     val now = SystemClock.uptimeMillis()
     val lastAnalysis = lastAnalysisFrameMs
-    if (lastAnalysis == null || now - lastAnalysis >= 600L) {
-      val frame = if (previewView.previewStreamState.value == PreviewView.StreamState.STREAMING) {
-        try { snapshotGlassPreview() } catch (_: RuntimeException) { null }
-      } else null
+    if (lastAnalysis == null || now - lastAnalysis >= 500L) {
+      val frame = try { snapshotGlassPreview() } catch (_: Throwable) { null }
       if (frame != null) {
         publishGlassFrame(frame)
-      } else if (getTag(${cameraFrameTag}) != null && now - lastPublishedFrameMs >= 850L) {
+      } else if (getTag(${cameraFrameTag}) != null && now - lastPublishedFrameMs >= 950L) {
         publishGlassFrame(null)
       }
     }
-    glassHandler.postDelayed(previewFallback, 125L)
+    glassHandler.postDelayed(previewFallback, 100L)
   }
 
   private fun snapshotGlassPreview(): Bitmap? {
-    val size = glassFrameSize ?: return null
+    val size = glassFrameSize ?: GlassCameraFrames.sizeForViewport(width, height) ?: return null
     val raw = previewView.bitmap ?: return null
     val frame = Bitmap.createScaledBitmap(raw, size.width, size.height, true)
     for (row in 0..4) {
@@ -647,6 +724,14 @@ import android.view.ViewTreeObserver
 `,
       ],
       [
+        '    imageAnalysisUseCase = if (shouldScanBarcodes) {\n      createImageAnalyzer()\n    } else {\n      null\n    }',
+        `    imageAnalysisUseCase = if (shouldScanBarcodes || useGlassCamera) {
+      createImageAnalyzer()
+    } else {
+      null
+    }`,
+      ],
+      [
         '    val useCases = UseCaseGroup.Builder().apply {\n      addUseCase(preview)',
         `    val useCases = UseCaseGroup.Builder().apply {
       glassViewPort?.let { setViewPort(it) }
@@ -657,8 +742,25 @@ import android.view.ViewTreeObserver
         '    this.cameraProvider = cameraProvider\n    startGlassCameraFrames()\n  }',
       ],
       [
-        '      .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)\n      .build()',
-        `      .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+        `      .setResolutionSelector(
+        ResolutionSelector.Builder()
+          .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
+          .build()
+      )
+      .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+      .build()`,
+        `      .setResolutionSelector(
+        ResolutionSelector.Builder()
+          .setResolutionStrategy(
+            if (useGlassCamera) {
+              ResolutionStrategy(Size(640, 480), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
+            } else {
+              ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY
+            }
+          )
+          .build()
+      )
+      .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
       .apply {
         if (useGlassCamera) {
           setTargetRotation(this@ExpoCameraView.display?.rotation ?: Surface.ROTATION_0)
@@ -668,31 +770,54 @@ import android.view.ViewTreeObserver
       .build()`,
       ],
       [
-        `            barcodeAnalyzer = BarcodeAnalyzer(barcodeFormats) {
+        `        if (shouldScanBarcodes && CameraUtils.isMLKitBarcodeScannerAvailable()) {
+          try {
+            barcodeAnalyzer = BarcodeAnalyzer(barcodeFormats) {
               onBarcodeScanned(it)
             }.also {
               analyzer.setAnalyzer(ContextCompat.getMainExecutor(context), it)
-            }`,
-        `            val generation = glassFrameGeneration
-            barcodeAnalyzer = BarcodeAnalyzer(barcodeFormats) {
+            }
+          } catch (e: Exception) {
+            Log.e(CameraViewModule.TAG, "Failed to initialize BarcodeAnalyzer: \${e.message}")
+          }
+        }`,
+        `        val generation = glassFrameGeneration
+        val createdBarcode = if (shouldScanBarcodes && CameraUtils.isMLKitBarcodeScannerAvailable()) {
+          try {
+            BarcodeAnalyzer(barcodeFormats) {
               if (!useGlassCamera || (glassFrameGeneration == generation && isAttachedToWindow)) onBarcodeScanned(it)
-            }.also { barcode ->
-              if (useGlassCamera) {
-                barcode.glassFrames = GlassCameraFrames(
-                  viewport = { glassFrameSize },
-                  publish = { frame ->
-                    glassHandler.post {
-                      if (glassFrameGeneration == generation && isAttachedToWindow) {
-                        lastAnalysisFrameMs = SystemClock.uptimeMillis()
-                        publishGlassFrame(frame)
-                      }
-                    }
-                  }
-                )
+            }
+          } catch (e: Exception) {
+            Log.e(CameraViewModule.TAG, "Failed to initialize BarcodeAnalyzer: \${e.message}")
+            null
+          }
+        } else {
+          null
+        }
+        barcodeAnalyzer = createdBarcode
+        if (useGlassCamera) {
+          val glassFrames = GlassCameraFrames(
+            viewport = { glassFrameSize ?: GlassCameraFrames.sizeForViewport(width, height) },
+            publish = { frame ->
+              glassHandler.post {
+                if (glassFrameGeneration == generation && isAttachedToWindow) {
+                  lastAnalysisFrameMs = SystemClock.uptimeMillis()
+                  publishGlassFrame(frame)
+                }
               }
-              val executor = if (useGlassCamera) Dispatchers.Default.asExecutor() else ContextCompat.getMainExecutor(context)
-              analyzer.setAnalyzer(executor, barcode)
-            }`,
+            }
+          )
+          analyzer.setAnalyzer(Dispatchers.Default.asExecutor()) { imageProxy ->
+            glassFrames.offer(imageProxy)
+            if (createdBarcode != null) {
+              createdBarcode.analyze(imageProxy)
+            } else {
+              imageProxy.close()
+            }
+          }
+        } else if (createdBarcode != null) {
+          analyzer.setAnalyzer(ContextCompat.getMainExecutor(context), createdBarcode)
+        }`,
       ],
       [
         '  private fun releaseBarcodeAnalyzer() {\n    imageAnalysisUseCase?.clearAnalyzer()',
@@ -707,14 +832,6 @@ import android.view.ViewTreeObserver
   [
     `${camera}/analyzers/BarcodeAnalyzer.kt`,
     [
-      [
-        '  override fun analyze(imageProxy: ImageProxy) {\n',
-        `  internal var glassFrames: GlassCameraFrames? = null
-
-  override fun analyze(imageProxy: ImageProxy) {
-    glassFrames?.offer(imageProxy)
-`,
-      ],
       [
         '      val image = InputImage.fromMediaImage(mediaImage, rotationDegrees)\n',
         `      val task = try {
@@ -759,17 +876,22 @@ function planPatch([path, edits]) {
 }
 
 const plan = patches.map(planPatch)
-const frameHelper = new URL(`../node_modules/${camera}/analyzers/GlassCameraFrames.kt`, import.meta.url)
-const frameContent = readFileSync(new URL('./GlassCameraFrames.kt', import.meta.url), 'utf8')
-let installedHelper
-try {
-  installedHelper = readFileSync(frameHelper, 'utf8')
-} catch (error) {
-  if (error.code !== 'ENOENT') throw error
-}
+const extraFiles = [
+  ['GlassCameraFrames.kt', new URL(`../node_modules/${camera}/analyzers/GlassCameraFrames.kt`, import.meta.url)],
+  ['ThemeRevealOverlay.kt', new URL(`../node_modules/${glass}/ThemeRevealOverlay.kt`, import.meta.url)],
+]
 for (const { path, file, changed, content } of plan) {
   if (changed) writeFileSync(file, content)
   console.log(`[native-glass] ${changed ? 'patched' : 'already patched'} ${path.split('/').at(-1)}`)
 }
-if (installedHelper !== frameContent) writeFileSync(frameHelper, frameContent)
-console.log(`[native-glass] ${installedHelper === frameContent ? 'already patched' : 'installed'} GlassCameraFrames.kt`)
+for (const [sourceName, targetUrl] of extraFiles) {
+  const expected = readFileSync(new URL(`./${sourceName}`, import.meta.url), 'utf8')
+  let existing
+  try {
+    existing = readFileSync(targetUrl, 'utf8')
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+  }
+  if (existing !== expected) writeFileSync(targetUrl, expected)
+  console.log(`[native-glass] ${existing === expected ? 'already patched' : 'installed'} ${sourceName}`)
+}

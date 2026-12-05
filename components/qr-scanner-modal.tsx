@@ -20,6 +20,7 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { PillButton } from '@/components/liquid-glass'
 import { useI18n } from '@/lib/i18n'
 import { extractSolanaMint } from '@/lib/qr-parser'
+import { useAppTheme } from '@/lib/theme'
 
 interface QrScannerModalProps {
   onClose: () => void
@@ -37,14 +38,15 @@ const hudGlass = {
   backdropSource: 'camera',
   glassEffectStyle: 'clear',
   theme: 'dark',
-  tintColor: 'rgba(255,255,255,0.10)',
+  tintColor: 'rgba(255,255,255,0.08)',
   fallbackColor: 'rgba(18,28,44,0.28)',
-  blurRadius: 2.4,
+  blurRadius: 3.4,
   refraction: true,
 } as const
 
 export function QrScannerModal({ onClose, onMintScanned }: QrScannerModalProps) {
   const { t } = useI18n()
+  const { isDark } = useAppTheme()
   const insets = useSafeAreaInsets()
   const window = useWindowDimensions()
   const [viewport, setViewport] = useState<{ width: number; height: number } | null>(null)
@@ -90,8 +92,11 @@ export function QrScannerModal({ onClose, onMintScanned }: QrScannerModalProps) 
 
   useEffect(() => {
     transition.set(withTiming(1, { duration: 240, easing: Easing.out(Easing.cubic) }))
-    return () => cancelAnimation(transition)
-  }, [transition])
+    return () => {
+      cancelAnimation(transition)
+      NavigationBar.setStyle(isDark ? 'light' : 'dark')
+    }
+  }, [isDark, transition])
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {

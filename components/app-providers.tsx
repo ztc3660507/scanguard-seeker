@@ -5,6 +5,7 @@ import { MobileWalletProvider } from '@wallet-ui/react-native-web3js'
 import { useNetwork } from '@/features/network/use-network'
 import { AppConfig } from '@/constants/app-config'
 import { I18nProvider } from '@/lib/i18n'
+import { ThemeProvider } from '@/lib/theme'
 
 const identity = {
   name: AppConfig.name,
@@ -17,7 +18,9 @@ export function AppProviders({ children }: PropsWithChildren) {
     <QueryClientProvider client={queryClient}>
       <NetworkProvider>
         <SolanaNetworkProvider>
-          <I18nProvider>{children}</I18nProvider>
+          <ThemeProvider>
+            <I18nProvider>{children}</I18nProvider>
+          </ThemeProvider>
         </SolanaNetworkProvider>
       </NetworkProvider>
     </QueryClientProvider>
