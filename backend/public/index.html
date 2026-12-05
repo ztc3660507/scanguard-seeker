@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ScanGuard Mobile — Zero-Key CoinGecko Proxy</title>
+    <style>
+      body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #0b1015; color: #f3f4f6; margin: 0; padding: 32px; }
+      .card { max-width: 720px; margin: 0 auto; background: #131b24; border: 1px solid #243242; border-radius: 20px; padding: 28px; }
+      code { background: #1c2836; padding: 3px 7px; border-radius: 6px; color: #34d399; }
+      a { color: #34d399; }
+      pre { background: #0a0f14; padding: 14px; border-radius: 12px; overflow: auto; font-size: 12px; border: 1px solid #1e293b; }
+      button { background: #10b981; color: #052e16; border: 0; border-radius: 10px; padding: 10px 16px; font-weight: 700; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>ScanGuard Mobile — CoinGecko Proxy</h1>
+      <p>Zero-key backend proxy for the <strong>ScanGuard</strong> native Solana Mobile Seeker Android app. No <code>COINGECKO_API_KEY</code> is ever bundled inside the APK.</p>
+      <ul>
+        <li><code>GET /api/trending</code> — Live Solana trending pools &amp; quick-scan presets</li>
+        <li><code>GET /api/scan?mint=&lt;SolanaMint&gt;</code> — Plain-English buy-check score, pool depth, Top-10 whale share, recent sell pressure &amp; Solana Mainnet SPL/Token-2022 mint verification</li>
+        <li><code>GET /api/seeker-badge?wallet=&lt;Base58&gt;</code> — Seeker Genesis Token (SGT) &amp; Token-2022 detection</li>
+      </ul>
+      <button onclick="testScan()">Test Live Scan (JUP)</button>
+      <pre id="out">Click to test live CoinGecko + Solana Mainnet RPC scan...</pre>
+      <p style="font-size: 12px; color: #94a3b8; margin-top: 20px;">Data by <a href="https://www.coingecko.com/en/api">CoinGecko API</a></p>
+    </div>
+    <script>
+      async function testScan() {
+        document.getElementById('out').textContent = 'Scanning JUP...';
+        const r = await fetch('/api/scan?mint=JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN');
+        document.getElementById('out').textContent = JSON.stringify(await r.json(), null, 2);
+      }
+    </script>
+  </body>
+</html>

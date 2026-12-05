@@ -1,0 +1,77 @@
+name: Build Signed Android APK (ScanGuard Seeker)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+
+      - name: Expo Prebuild Android native project
+        run: npx expo prebuild --platform android --clean --no-install
+
+      - name: Generate Android release signing keystore & build APK
+        working-directory: android
+        run: |
+          keytool -genkeypair -v -storetype PKCS12 \
+            -keystore app/scanguard-release.keystore \
+            -alias scanguard \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass scanguard2026 -keypass scanguard2026 \
+            -dname "CN=ScanGuard Mobile, OU=Solana Mobile, O=ScanGuard, L=Global, C=US"
+          chmod +x gradlew
+          ./gradlew assembleRelease \
+            -Pandroid.injected.signing.store.file="$(pwd)/app/scanguard-release.keystore" \
+            -Pandroid.injected.signing.store.password=scanguard2026 \
+            -Pandroid.injected.signing.key.alias=scanguard \
+            -Pandroid.injected.signing.key.password=scanguard2026
+
+      - name: Rename signed APK
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.0.0.apk
+          ls -lh scanguard-seeker-v1.0.0.apk
+
+      - name: Upload APK build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: scanguard-seeker-v1.0.0-apk
+          path: scanguard-seeker-v1.0.0.apk
+
+      - name: Publish APK to GitHub Release (v1.0.0)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: ScanGuard Mobile v1.0.0 (Solana Seeker Android APK)
+          body: |
+            Installable native Android APK for **ScanGuard** (Long Tail: Seeker Mobile Apps with CoinGecko Data).
+            - Built from official `npx solana-mobile@latest create` (`expo-web3js-minimal`)
+            - Real Camera QR Scanner + Native Android Push Alerts + Solana Mobile Wallet Adapter (Devnet & Mainnet)
+            - Zero API keys bundled in APK (routes CoinGecko Analyst calls through server-side proxy)
+            - Data by CoinGecko API
+          files: scanguard-seeker-v1.0.0.apk

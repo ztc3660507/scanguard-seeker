@@ -1,0 +1,34 @@
+publisher:
+  name: ScanGuard Contributors
+  website: https://scanguard-seeker-api.netlify.app
+  email: builders@scanguard.app
+
+app:
+  name: ScanGuard
+  address: ""
+  android_package: com.scanguard.seeker
+  urls:
+    license_url: https://github.com/ztc3660507/scanguard-seeker/blob/main/LICENSE
+    copyright_url: https://github.com/ztc3660507/scanguard-seeker/blob/main/LICENSE
+    privacy_policy_url: https://scanguard-seeker-api.netlify.app
+    website: https://scanguard-seeker-api.netlify.app
+  media:
+    - purpose: icon
+      uri: ../assets/images/icon.png
+
+release:
+  address: ""
+  catalog:
+    en-US:
+      name: ScanGuard — Scan Before You Buy
+      short_description: Point your phone camera at any Solana token QR for a 3-second CoinGecko safety check & MWA receipt.
+      long_description: |
+        ScanGuard is a native Android companion built for Solana Mobile Seeker. Point your camera at any Solana token or Solana Pay QR code to see live pool liquidity, pool age, Top-10 whale concentration, recent sell pressure, and Solana Mainnet Mint/Freeze authority verification before you swap. Set native Android push price alerts, verify Seeker Genesis Token ownership, and stamp 0-SOL SPL Memo safety receipts via Mobile Wallet Adapter. Data by CoinGecko API.
+      new_in_version: Initial release for Long Tail Seeker Mobile Apps Hackathon.
+      saga_features: Native Camera QR scanner, Android Push Notifications, Haptic alerts, Mobile Wallet Adapter 0-SOL SPL Memo receipts, Seeker Genesis Token (SGT) detection.
+  android_details:
+    locales:
+      - en-US
+  files:
+    - purpose: install
+      uri: ../scanguard-seeker-v1.0.0.apk
