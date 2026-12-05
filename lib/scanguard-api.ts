@@ -40,8 +40,18 @@ export interface TokenScanResult {
   fetchedAt: string
 }
 
+export class TokenScanError extends Error {
+  constructor(
+    readonly status: number,
+    message = `Scan failed (HTTP ${status})`,
+  ) {
+    super(message)
+    this.name = 'TokenScanError'
+  }
+}
+
 export interface TrendingPayload {
-  featured: Array<{
+  featured: {
     symbol: string
     name: string
     mint: string
@@ -49,8 +59,8 @@ export interface TrendingPayload {
     priceUsd: number
     reserveUsd: number
     vol24hUsd: number
-  }>
-  trending: Array<{
+  }[]
+  trending: {
     symbol: string
     name: string
     mint: string
@@ -58,7 +68,7 @@ export interface TrendingPayload {
     change24h: number
     liquidityUsd: number
     vol24hUsd: number
-  }>
+  }[]
   attribution: string
   fetchedAt: string
 }
@@ -94,11 +104,11 @@ export async function setActiveProxyUrl(url: string): Promise<void> {
 export async function fetchTokenScan(mint: string): Promise<TokenScanResult> {
   const base = await getActiveProxyUrl()
   const res = await fetch(`${base}/api/scan?mint=${encodeURIComponent(mint)}`)
-  const data = await res.json()
   if (!res.ok) {
-    throw new Error(data?.error || `Scan failed (HTTP ${res.status})`)
+    const data = await res.json().catch(() => null)
+    throw new TokenScanError(res.status, typeof data?.error === 'string' ? data.error : undefined)
   }
-  return data as TokenScanResult
+  return (await res.json()) as TokenScanResult
 }
 
 export async function fetchTrendingTokens(): Promise<TrendingPayload> {

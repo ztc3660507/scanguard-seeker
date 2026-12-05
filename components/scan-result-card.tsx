@@ -8,15 +8,16 @@ import { createMemoInstruction } from '@solana/spl-memo'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
 import { useNetwork } from '@/features/network/use-network'
 import { attributionLabel, colors, LiquidRow, PillButton, surfaces } from '@/components/liquid-glass'
+import { type MessageKey, networkLabel, type Translate, useI18n } from '@/lib/i18n'
 import { formatPoolAge, formatTokenPrice, formatUsdCompact } from '@/lib/qr-parser'
 import type { TokenScanResult } from '@/lib/scanguard-api'
 
 const USDC_MINT = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
 const verdictThemes = {
-  SAFE: { accent: '#059669', fill: '#ECFDF5', track: '#A7E8D0', text: '#0A563C' },
-  CAUTION: { accent: '#D97706', fill: '#FFFBEB', track: '#F7DEAA', text: '#753709' },
-  DANGER: { accent: '#DC2626', fill: '#FEF2F2', track: '#F5C2C2', text: colors.red },
-}
+  SAFE: { label: 'result.safe', accent: '#059669', fill: '#ECFDF5', track: '#A7E8D0', text: '#0A563C' },
+  CAUTION: { label: 'result.caution', accent: '#D97706', fill: '#FFFBEB', track: '#F7DEAA', text: '#753709' },
+  DANGER: { label: 'result.danger', accent: '#DC2626', fill: '#FEF2F2', track: '#F5C2C2', text: colors.red },
+} as const
 const dialTicks = Array.from({ length: 30 }, (_, index) => index * 12)
 
 interface ScanResultCardProps {
@@ -27,28 +28,31 @@ interface ScanResultCardProps {
 export function ScanResultCard({ result, onCreateAlert }: ScanResultCardProps) {
   const { account, connect, connection, signAndSendTransactions } = useMobileWallet()
   const { selectedNetwork } = useNetwork()
+  const { locale, t } = useI18n()
 
   const [stamping, setStamping] = useState(false)
   const [stampSig, setStampSig] = useState<string | null>(null)
-  const [stampErr, setStampErr] = useState<string | null>(null)
+  const [stampErr, setStampErr] = useState<MessageKey | null>(null)
   const [alertSaved, setAlertSaved] = useState(false)
 
   const handleStampOnChain = async () => {
     setStamping(true)
     setStampErr(null)
     setStampSig(null)
+    let failure: MessageKey = 'wallet.connectFailed'
     try {
       const activeAccount = account ?? (await connect())
       if (!activeAccount?.publicKey) {
-        throw new Error('Wallet connection cancelled.')
+        throw new Error('Mobile Wallet Adapter did not return an account')
       }
+      failure = 'wallet.transactionFailed'
 
       const {
         context: { slot: minContextSlot },
         value: latestBlockhash,
       } = await connection.getLatestBlockhashAndContext('confirmed')
 
-      const memoText = `ScanGuard|${result.symbol}|score=${result.verdict.score}|${result.verdict.level}|price=${result.priceUsd.toPrecision(5)}|liq=${Math.round(result.liquidityUsd)}|mintRevoked=${String(result.mintInfo.mintAuthorityRevoked)}|DataByCoinGeckoAPI`
+      const memoText = `ScanGuard|${result.symbol}|score=${result.verdict.score}|${result.verdict.level}|price=${result.priceUsd.toPrecision(5)}|liq=${Math.round(result.liquidityUsd)}|mintRevoked=${String(result.mintInfo.mintAuthorityRevoked)}|${attributionLabel}`
 
       const message = new TransactionMessage({
         payerKey: activeAccount.publicKey,
@@ -62,9 +66,9 @@ export function ScanResultCard({ result, onCreateAlert }: ScanResultCardProps) {
 
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
       setStampSig(String(sigStr))
-    } catch (err) {
+    } catch {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {})
-      setStampErr(err instanceof Error ? err.message : 'Transaction failed')
+      setStampErr(failure)
     } finally {
       setStamping(false)
     }
@@ -89,7 +93,7 @@ export function ScanResultCard({ result, onCreateAlert }: ScanResultCardProps) {
       ? Math.max(0, Math.min(100, result.sellPressurePct))
       : null
   const sellPercent = buySellSplit === null ? null : Math.round(buySellSplit)
-  const attribution = result.attribution?.includes(attributionLabel) ? result.attribution : attributionLabel
+  const change = `${result.priceChange24h >= 0 ? '+' : ''}${result.priceChange24h.toFixed(2)}%`
 
   return (
     <View style={[surfaces.card, styles.card]}>
@@ -108,8 +112,7 @@ export function ScanResultCard({ result, onCreateAlert }: ScanResultCardProps) {
             {formatTokenPrice(result.priceUsd)}
           </Text>
           <Text style={[styles.change, { color: result.priceChange24h >= 0 ? '#0A563C' : colors.red }]}>
-            {result.priceChange24h >= 0 ? '+' : ''}
-            {result.priceChange24h.toFixed(2)}% (24h)
+            {t('result.dayChange', { change })}
           </Text>
         </View>
       </View>
@@ -118,9 +121,11 @@ export function ScanResultCard({ result, onCreateAlert }: ScanResultCardProps) {
         <View style={styles.verdictSummary}>
           <ScoreRing score={result.verdict.score} theme={theme} />
           <View style={styles.verdictCopy}>
-            <Text style={[styles.verdictLevel, { color: theme.text }]}>{result.verdict.level}</Text>
+            <Text style={[styles.verdictLevel, { color: theme.text }]}>{t(theme.label)}</Text>
             <Text style={styles.verdictHeadline}>{result.verdict.headline}</Text>
-            {result.gtScore !== null ? <Text style={styles.meta}>GT Score {result.gtScore.toFixed(0)}</Text> : null}
+            {result.gtScore !== null ? (
+              <Text style={styles.meta}>{t('result.gtScore', { score: result.gtScore.toFixed(0) })}</Text>
+            ) : null}
           </View>
         </View>
         {result.verdict.reasons.map((reason, index) => (
@@ -134,37 +139,45 @@ export function ScanResultCard({ result, onCreateAlert }: ScanResultCardProps) {
       <View style={styles.metrics}>
         <View style={styles.metricRow}>
           <MetricTile
-            label="Top pool depth"
+            label={t('result.poolDepth')}
             value={formatUsdCompact(result.liquidityUsd)}
             detail={result.topPoolName}
           />
-          <MetricTile label="24h volume" value={formatUsdCompact(result.vol24hUsd)} />
+          <MetricTile label={t('result.volume24h')} value={formatUsdCompact(result.vol24hUsd)} />
         </View>
         <View style={styles.metricRow}>
           <MetricTile
-            label="Top 10 holders"
-            value={result.top10Pct !== null ? `${result.top10Pct.toFixed(1)}%` : 'N/A'}
-            detail="Holder share"
+            label={t('result.topHolders')}
+            value={result.top10Pct !== null ? `${result.top10Pct.toFixed(1)}%` : t('result.unavailable')}
+            detail={t('result.holderShare')}
           />
-          <MetricTile label="Top pool age" value={formatPoolAge(result.poolAgeHours)} />
+          <MetricTile label={t('result.poolAge')} value={formatPoolAge(result.poolAgeHours, t)} />
         </View>
         <View style={styles.metricRow}>
           <MetricTile
-            label="Mint authority"
-            detail="On-chain 82B"
-            {...authorityMetric(result.mintInfo.mintAuthorityRevoked, '#753709')}
+            label={t('result.mintAuthority')}
+            detail={t('result.onChainBytes')}
+            {...authorityMetric(result.mintInfo.mintAuthorityRevoked, '#753709', t)}
           />
           <MetricTile
-            label="Freeze authority"
-            detail={result.mintInfo.slot > 0 ? `Slot #${result.mintInfo.slot.toLocaleString('en-US')}` : 'Solana RPC'}
-            {...authorityMetric(result.mintInfo.freezeAuthorityRevoked, colors.red)}
+            label={t('result.freezeAuthority')}
+            detail={
+              result.mintInfo.slot > 0
+                ? t('result.slot', { slot: result.mintInfo.slot.toLocaleString(locale) })
+                : 'Solana RPC'
+            }
+            {...authorityMetric(result.mintInfo.freezeAuthorityRevoked, colors.red, t)}
           />
         </View>
 
         <View style={[surfaces.inset, styles.pressureTile]}>
           <View style={styles.pressureRow}>
-            <Text style={styles.pressureTitle}>Buy vs Sell</Text>
-            <Text style={styles.meta}>{result.recentTradesCount} recent trades</Text>
+            <Text style={styles.pressureTitle}>{t('result.buyVsSell')}</Text>
+            <Text style={styles.meta}>
+              {t(result.recentTradesCount === 1 ? 'result.recentTrade' : 'result.recentTrades', {
+                count: result.recentTradesCount,
+              })}
+            </Text>
           </View>
           <View style={styles.pressureTrack}>
             {buySellSplit !== null ? (
@@ -175,11 +188,15 @@ export function ScanResultCard({ result, onCreateAlert }: ScanResultCardProps) {
             ) : null}
           </View>
           {sellPercent === null ? (
-            <Text style={styles.meta}>Trade split unavailable</Text>
+            <Text style={styles.meta}>{t('result.noTradeSplit')}</Text>
           ) : (
             <View style={styles.pressureRow}>
-              <Text style={[styles.pressureLegend, styles.buyText]}>Buys {100 - sellPercent}%</Text>
-              <Text style={[styles.pressureLegend, styles.sellText]}>Sells {sellPercent}%</Text>
+              <Text style={[styles.pressureLegend, styles.buyText]}>
+                {t('result.buys', { percent: 100 - sellPercent })}
+              </Text>
+              <Text style={[styles.pressureLegend, styles.sellText]}>
+                {t('result.sells', { percent: sellPercent })}
+              </Text>
             </View>
           )}
         </View>
@@ -190,17 +207,16 @@ export function ScanResultCard({ result, onCreateAlert }: ScanResultCardProps) {
           variant="ink"
           icon="checkmark-circle-outline"
           busy={stamping}
-          label={stamping ? 'Stamping check…' : account ? 'Stamp on-chain · 0-SOL memo' : 'Connect and stamp on-chain'}
+          label={t(stamping ? 'result.stamping' : account ? 'result.stamp' : 'result.connectAndStamp')}
           onPress={handleStampOnChain}
         />
         <View style={styles.actionRow}>
           <PillButton
-            label={alertSaved ? 'Alert saved' : 'Set −5% alert'}
-            accessibilityLabel="Set minus five percent push alert"
+            label={t(alertSaved ? 'result.alertSaved' : 'result.setAlert')}
             style={styles.action}
             onPress={handleQuickAlert}
           />
-          <PillButton variant="green" label="Swap on Jupiter" style={styles.action} onPress={handleOpenJupiter} />
+          <PillButton variant="green" label={t('result.swap')} style={styles.action} onPress={handleOpenJupiter} />
         </View>
       </View>
 
@@ -210,41 +226,44 @@ export function ScanResultCard({ result, onCreateAlert }: ScanResultCardProps) {
           onPress={() => WebBrowser.openBrowserAsync(`https://explorer.solana.com/tx/${stampSig}${explorerCluster}`)}
           style={styles.receipt}
         >
-          <Text style={styles.receiptTitle}>On-chain safety receipt · {selectedNetwork.label}</Text>
+          <Text style={styles.receiptTitle}>
+            {t('result.receipt')} · {networkLabel(selectedNetwork, t)}
+          </Text>
           <Text style={styles.receiptSig} numberOfLines={1}>
-            Tx {stampSig}
+            {t('result.transaction', { signature: stampSig })}
           </Text>
           <View style={styles.receiptLink}>
-            <Text style={styles.receiptTitle}>View on Solana Explorer</Text>
+            <Text style={styles.receiptTitle}>{t('result.explorer')}</Text>
             <Ionicons name="open-outline" size={13} color={colors.link} />
           </View>
         </LiquidRow>
       ) : null}
       {stampErr ? (
         <Text style={styles.error} accessibilityLiveRegion="polite">
-          {stampErr}
+          {t(stampErr)}
         </Text>
       ) : null}
 
       <View style={styles.footer}>
-        <Text style={styles.attribution}>{attribution}</Text>
-        <Text style={styles.meta}>{result.latencyMs}ms · Zero-Key Proxy</Text>
+        <Text style={styles.attribution}>{attributionLabel}</Text>
+        <Text style={styles.meta}>{t('result.proxy', { latency: result.latencyMs })}</Text>
       </View>
     </View>
   )
 }
 
-function authorityMetric(revoked: boolean | null, activeColor: string) {
-  if (revoked === true) return { value: 'Revoked', color: '#0A563C' }
-  if (revoked === false) return { value: 'Active', color: activeColor }
-  return { value: 'Unverified', color: colors.muted }
+function authorityMetric(revoked: boolean | null, activeColor: string, t: Translate) {
+  if (revoked === true) return { value: t('result.revoked'), color: '#0A563C' }
+  if (revoked === false) return { value: t('result.active'), color: activeColor }
+  return { value: t('result.unverified'), color: colors.muted }
 }
 
 function ScoreRing({ score, theme }: { score: number; theme: (typeof verdictThemes)[keyof typeof verdictThemes] }) {
+  const { t } = useI18n()
   const filled = Math.round((Math.min(100, Math.max(0, score)) / 100) * dialTicks.length)
 
   return (
-    <View accessible accessibilityRole="text" accessibilityLabel={`Score ${score} out of 100`} style={styles.dial}>
+    <View accessible accessibilityRole="text" accessibilityLabel={t('result.score', { score })} style={styles.dial}>
       {dialTicks.map((angle, index) => (
         <View
           key={angle}

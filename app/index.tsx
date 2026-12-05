@@ -53,6 +53,7 @@ import {
   saveAlerts,
   type TokenAlertRule,
 } from '@/lib/alerts-store'
+import { languages, type LocalizedMessage, type MessageKey, networkLabel, useI18n } from '@/lib/i18n'
 import { extractSolanaMint, formatTokenPrice, formatUsdCompact } from '@/lib/qr-parser'
 import {
   fetchSeekerBadge,
@@ -60,6 +61,7 @@ import {
   fetchTrendingTokens,
   getActiveProxyUrl,
   setActiveProxyUrl,
+  TokenScanError,
   type SeekerBadgeResult,
   type TokenScanResult,
   type TrendingPayload,
@@ -68,29 +70,31 @@ import {
 const tabs = [
   {
     id: 'scan',
-    label: 'Scan',
-    title: 'Token scanner',
-    description: 'Check a Solana token before you swap.',
+    label: 'scan.tab',
+    title: 'scan.title',
+    description: 'scan.description',
     icon: 'scan-outline',
     selectedIcon: 'scan',
   },
   {
     id: 'alerts',
-    label: 'Alerts',
-    title: 'Price alerts',
-    description: 'Check your targets and get notified when a token reaches one.',
+    label: 'alerts.tab',
+    title: 'alerts.title',
+    description: 'alerts.description',
     icon: 'notifications-outline',
     selectedIcon: 'notifications',
   },
   {
     id: 'wallet',
-    label: 'Wallet',
-    title: 'Solana wallet',
-    description: 'Connect your wallet, choose a network and verify your Seeker.',
+    label: 'wallet.tab',
+    title: 'wallet.title',
+    description: 'wallet.description',
     icon: 'wallet-outline',
     selectedIcon: 'wallet',
   },
 ] as const
+
+const languageSegments = languages.map(({ id, label, nativeName }) => ({ id, label, accessibilityLabel: nativeName }))
 
 const QUICK_FALLBACK_TOKENS = [
   { symbol: 'JUP', name: 'Jupiter', mint: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN', tag: 'Blue Chip' },
@@ -98,6 +102,16 @@ const QUICK_FALLBACK_TOKENS = [
   { symbol: 'NVDAx', name: 'Nvidia xStock', mint: 'Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh', tag: 'RWA Stock' },
   { symbol: 'USDY', name: 'Ondo Treasury', mint: 'A1KLoBrKBde8Ty9qtNQUtq3C2ortoC3u7twggz7sEto6', tag: 'Treasury' },
 ]
+
+const quickTokenTags = new Map<string, MessageKey>([
+  ['Blue Chip', 'scan.blueChip'],
+  ['Meme', 'scan.meme'],
+  ['RWA Stock', 'scan.rwaStock'],
+  ['Tokenized Stock', 'scan.tokenizedStock'],
+  ['Treasury', 'scan.treasury'],
+  ['US Treasury', 'scan.usTreasury'],
+  ['Native', 'scan.native'],
+])
 
 const quickTokenColors = [
   { fill: '#E9F8F1', text: '#0A563C' },
@@ -126,6 +140,7 @@ const tabEntrance = FadeInDown.withInitialValues({ opacity: 0.7, transform: [{ t
 export default function HomeScreen() {
   const { account, connect, disconnect, connection, signMessage, signAndSendTransactions } = useMobileWallet()
   const { networks, selectedNetwork, setSelectedNetwork } = useNetwork()
+  const { locale, setLocale, t } = useI18n()
   const insets = useSafeAreaInsets()
   const { width, fontScale } = useWindowDimensions()
   const scrollView = useRef<ComponentRef<typeof ScrollView>>(null)
@@ -136,10 +151,11 @@ export default function HomeScreen() {
   const balanceKey = `${selectedNetwork.id}:${walletAddress ?? ''}`
 
   const [tabIndex, setTabIndex] = useState(0)
+  const [languageOpen, setLanguageOpen] = useState(false)
   const [scannerOpen, setScannerOpen] = useState(false)
   const [mintInput, setMintInput] = useState('')
   const [scanLoading, setScanLoading] = useState(false)
-  const [scanError, setScanError] = useState<string | null>(null)
+  const [scanError, setScanError] = useState<LocalizedMessage | null>(null)
   const [scanResult, setScanResult] = useState<TokenScanResult | null>(null)
 
   const [trending, setTrending] = useState<TrendingPayload | null>(null)
@@ -148,15 +164,35 @@ export default function HomeScreen() {
   // Alerts state
   const [alerts, setAlerts] = useState<TokenAlertRule[]>([])
   const [checkingAlerts, setCheckingAlerts] = useState(false)
-  const [alertBanner, setAlertBanner] = useState<string | null>(null)
+  const [alertBanner, setAlertBanner] = useState<LocalizedMessage | null>(null)
 
   // Wallet & Seeker Genesis state
   const [walletBusy, setWalletBusy] = useState(false)
   const [walletBalance, setWalletBalance] = useState<{ key: string; sol: number } | null>(null)
-  const [walletMsg, setWalletMsg] = useState<string | null>(null)
+  const [walletMsg, setWalletMsg] = useState<LocalizedMessage | null>(null)
   const [seekerStatus, setSeekerStatus] = useState<SeekerBadgeResult | null>(null)
   const [proxyUrlDraft, setProxyUrlDraft] = useState('')
-  const [proxySavedMsg, setProxySavedMsg] = useState<string | null>(null)
+  const [proxySaved, setProxySaved] = useState(false)
+
+  const languageHeight = useSharedValue(0)
+  const languageProgress = useSharedValue(0)
+  const languageDisclosure = useAnimatedStyle(() => ({
+    height: languageHeight.get() * languageProgress.get(),
+    opacity: languageProgress.get(),
+  }))
+  const languageIndex = languages.findIndex(({ id }) => id === locale)
+  const activeLanguage = languages[languageIndex]
+
+  const toggleLanguage = () => {
+    const next = !languageOpen
+    setLanguageOpen(next)
+    languageProgress.set(withTiming(next ? 1 : 0, { duration: 220, easing: Easing.out(Easing.cubic) }))
+  }
+
+  const selectLanguage = (index: number) => {
+    const language = languages[index]
+    if (language) setLocale(language.id)
+  }
 
   const refreshTrending = useCallback(() => {
     fetchTrendingTokens()
@@ -206,7 +242,7 @@ export default function HomeScreen() {
     }
     if (!mint) {
       setScanLoading(false)
-      setScanError('Paste a valid Solana mint address, Solscan link, or scan a QR code.')
+      setScanError({ key: 'scan.invalidMint' })
       return
     }
     setMintInput(mint)
@@ -221,9 +257,12 @@ export default function HomeScreen() {
       } else {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
       }
-    } catch (err) {
+    } catch (error) {
       if (request === scanRequest.current) {
-        setScanError(err instanceof Error ? err.message : 'Unable to scan token right now.')
+        if (!(error instanceof TokenScanError)) setScanError({ key: 'scan.failed' })
+        else if (error.status === 400) setScanError({ key: 'scan.invalidMint' })
+        else if (error.status === 404) setScanError({ key: 'scan.tokenNotFound' })
+        else setScanError({ key: 'scan.httpFailed', values: { status: error.status } })
       }
     } finally {
       if (request === scanRequest.current) setScanLoading(false)
@@ -241,8 +280,13 @@ export default function HomeScreen() {
     })
     setAlerts(next)
     await fireLocalAlertNotification(
-      `ScanGuard Alert Armed: ${res.symbol}`,
-      `You'll be notified if ${res.symbol} drops below ${formatTokenPrice(target)} (now ${formatTokenPrice(res.priceUsd)}). Data by CoinGecko API.`,
+      t('alerts.armedTitle', { symbol: res.symbol }),
+      `${t('alerts.armedBody', {
+        symbol: res.symbol,
+        target: formatTokenPrice(target),
+        current: formatTokenPrice(res.priceUsd),
+      })} ${attributionLabel}.`,
+      t('alerts.channel'),
     ).catch(() => {})
   }
 
@@ -261,8 +305,14 @@ export default function HomeScreen() {
         if (triggered) {
           hitCount++
           await fireLocalAlertNotification(
-            `ScanGuard Alert Triggered: ${rule.symbol}`,
-            `${rule.symbol} is now ${formatTokenPrice(res.priceUsd)} (${rule.direction} ${formatTokenPrice(rule.targetPriceUsd)}). Pool: ${formatUsdCompact(res.liquidityUsd)}.`,
+            t('alerts.triggeredTitle', { symbol: rule.symbol }),
+            t('alerts.triggeredBody', {
+              symbol: rule.symbol,
+              price: formatTokenPrice(res.priceUsd),
+              target: formatTokenPrice(rule.targetPriceUsd),
+              pool: formatUsdCompact(res.liquidityUsd),
+            }),
+            t('alerts.channel'),
           ).catch(() => {})
         }
         updated.push({
@@ -277,20 +327,19 @@ export default function HomeScreen() {
     await saveAlerts(updated)
     setAlerts(updated)
     setCheckingAlerts(false)
-    setAlertBanner(
-      hitCount > 0
-        ? `${hitCount} alert(s) triggered — Android notification delivered!`
-        : `Checked ${updated.length} live token(s) via CoinGecko proxy — all within range.`,
-    )
+    if (hitCount === 0) setAlertBanner({ key: 'alerts.checked' })
+    else if (hitCount === 1) setAlertBanner({ key: 'alerts.hitOne' })
+    else setAlertBanner({ key: 'alerts.hitMany', values: { count: hitCount } })
   }
 
   const handleTestNotification = async () => {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
     await fireLocalAlertNotification(
-      'ScanGuard Native Alert Test',
-      'Push notifications are working on your Android device! Data by CoinGecko API.',
+      t('alerts.testTitle'),
+      `${t('alerts.testBody')} ${attributionLabel}.`,
+      t('alerts.channel'),
     )
-    setAlertBanner('Instant Android notification sent — check your phone shade!')
+    setAlertBanner({ key: 'alerts.testSent' })
   }
 
   const handleMwaConnect = async () => {
@@ -298,12 +347,11 @@ export default function HomeScreen() {
     setWalletMsg(null)
     try {
       const acc = await connect()
+      const address = acc.publicKey.toBase58()
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
-      setWalletMsg(
-        `Connected via Mobile Wallet Adapter: ${acc.publicKey.toBase58().slice(0, 6)}…${acc.publicKey.toBase58().slice(-6)}`,
-      )
-    } catch (err) {
-      setWalletMsg(err instanceof Error ? err.message : 'Wallet connection cancelled.')
+      setWalletMsg({ key: 'wallet.connected', values: { address: `${address.slice(0, 6)}…${address.slice(-6)}` } })
+    } catch {
+      setWalletMsg({ key: 'wallet.connectFailed' })
     } finally {
       setWalletBusy(false)
     }
@@ -319,9 +367,9 @@ export default function HomeScreen() {
       )
       const sigBytes = await signMessage(msg)
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
-      setWalletMsg(`Message signed via MWA (${sigBytes.length} bytes signature verified).`)
-    } catch (err) {
-      setWalletMsg(err instanceof Error ? err.message : 'Message signing cancelled.')
+      setWalletMsg({ key: 'wallet.signed', values: { bytes: sigBytes.length } })
+    } catch {
+      setWalletMsg({ key: 'wallet.signFailed' })
     } finally {
       setWalletBusy(false)
     }
@@ -341,7 +389,7 @@ export default function HomeScreen() {
         payerKey: account.publicKey,
         recentBlockhash: latestBlockhash.blockhash,
         instructions: [
-          createMemoInstruction(`ScanGuard|MWA-Verified|network=${selectedNetwork.id}|DataByCoinGeckoAPI`, [
+          createMemoInstruction(`ScanGuard|MWA-Verified|network=${selectedNetwork.id}|${attributionLabel}`, [
             account.publicKey,
           ]),
         ],
@@ -351,9 +399,9 @@ export default function HomeScreen() {
       const sig = await signAndSendTransactions(tx, minContextSlot)
       const sigStr = Array.isArray(sig) ? sig[0] : sig
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
-      setWalletMsg(`0-SOL SPL Memo confirmed! Tx: ${String(sigStr).slice(0, 22)}…`)
-    } catch (err) {
-      setWalletMsg(err instanceof Error ? err.message : 'Transaction failed.')
+      setWalletMsg({ key: 'wallet.memoConfirmed', values: { signature: String(sigStr).slice(0, 22) } })
+    } catch {
+      setWalletMsg({ key: 'wallet.transactionFailed' })
     } finally {
       setWalletBusy(false)
     }
@@ -391,7 +439,11 @@ export default function HomeScreen() {
 
   return (
     <View style={styles.screen}>
-      <GlassBackdropSource name="screen" style={StyleSheet.absoluteFill}>
+      <GlassBackdropSource
+        name="screen"
+        style={StyleSheet.absoluteFill}
+        importantForAccessibility={scannerOpen ? 'no-hide-descendants' : 'auto'}
+      >
         <View pointerEvents="none" style={styles.ambientCanvas} />
         <ScrollView
           key={tab.id}
@@ -425,10 +477,47 @@ export default function HomeScreen() {
             <Animated.View entering={tabEntrance} style={styles.content}>
               <View style={styles.pageHeading}>
                 <Text accessibilityRole="header" style={styles.pageTitle}>
-                  {tab.title}
+                  {t(tab.title)}
                 </Text>
-                <Text style={styles.body}>{tab.description}</Text>
-                <AttributionPill />
+                <Text style={styles.body}>{t(tab.description)}</Text>
+                <View>
+                  <View style={styles.headingActions}>
+                    <AttributionPill />
+                    {tab.id === 'scan' && (
+                      <LiquidSurfaceButton
+                        accessibilityLabel={t('language.current', { language: activeLanguage.nativeName })}
+                        accessibilityState={{ expanded: languageOpen }}
+                        hitSlop={6}
+                        onPress={toggleLanguage}
+                        style={styles.languagePill}
+                      >
+                        <Ionicons name="globe-outline" size={15} color={colors.link} />
+                        <Text style={styles.languagePillText}>{activeLanguage.label}</Text>
+                        <Ionicons name={languageOpen ? 'chevron-up' : 'chevron-down'} size={12} color={colors.link} />
+                      </LiquidSurfaceButton>
+                    )}
+                  </View>
+                  {tab.id === 'scan' && (
+                    <Animated.View
+                      accessibilityElementsHidden={!languageOpen}
+                      importantForAccessibility={languageOpen ? 'auto' : 'no-hide-descendants'}
+                      pointerEvents={languageOpen ? 'auto' : 'none'}
+                      style={[styles.languageDisclosure, languageDisclosure]}
+                    >
+                      <View
+                        onLayout={({ nativeEvent: { layout } }) => languageHeight.set(layout.height)}
+                        style={styles.languagePanel}
+                      >
+                        <LiquidSegmentedControl
+                          sourceName="scan-language"
+                          segments={languageSegments}
+                          selectedIndex={languageIndex}
+                          onSelect={selectLanguage}
+                        />
+                      </View>
+                    </Animated.View>
+                  )}
+                </View>
               </View>
 
               {tab.id === 'scan' && (
@@ -452,7 +541,7 @@ export default function HomeScreen() {
                     <View style={[surfaces.card, styles.feedbackCard]}>
                       <ActivityIndicator color={colors.blue} />
                       <Text style={styles.feedbackText} accessibilityLiveRegion="polite">
-                        Checking CoinGecko pools, holders and trades, plus Solana Mainnet RPC.
+                        {t('scan.loading')}
                       </Text>
                     </View>
                   ) : null}
@@ -461,7 +550,7 @@ export default function HomeScreen() {
                     <View style={[surfaces.card, styles.feedbackCard, styles.errorCard]}>
                       <Ionicons name="alert-circle-outline" size={22} color={colors.red} />
                       <Text style={styles.errorText} accessibilityLiveRegion="polite">
-                        {scanError}
+                        {t(scanError.key, scanError.values)}
                       </Text>
                     </View>
                   ) : null}
@@ -472,15 +561,17 @@ export default function HomeScreen() {
 
                   <View style={styles.section}>
                     <Text accessibilityRole="header" style={styles.sectionTitle}>
-                      Quick checks
+                      {t('scan.quickChecks')}
                     </Text>
                     <View style={styles.quickGrid}>
                       {quickList.map((token, index) => {
                         const tokenColor = quickTokenColors[index % quickTokenColors.length]
+                        const tagKey = quickTokenTags.get(token.tag)
+                        const tag = tagKey ? t(tagKey) : token.tag
                         return (
                           <LiquidInteractiveCard
                             key={token.mint}
-                            accessibilityLabel={`Scan ${token.symbol}, ${token.name}, ${token.tag}`}
+                            accessibilityLabel={t('scan.quickToken', { symbol: token.symbol, name: token.name, tag })}
                             onPress={() => runScan(token.mint)}
                             style={styles.quickToken}
                           >
@@ -495,7 +586,7 @@ export default function HomeScreen() {
                             <Text style={styles.rowTitle} numberOfLines={1}>
                               {token.name}
                             </Text>
-                            <Text style={styles.meta}>{token.tag}</Text>
+                            <Text style={styles.meta}>{tag}</Text>
                           </LiquidInteractiveCard>
                         )
                       })}
@@ -505,13 +596,16 @@ export default function HomeScreen() {
                   {trending?.trending?.length ? (
                     <View style={styles.section}>
                       <Text accessibilityRole="header" style={styles.sectionTitle}>
-                        Trending on Solana
+                        {t('scan.trending')}
                       </Text>
                       <View style={[surfaces.card, styles.listCard]}>
                         {trending.trending.map((pool) => (
                           <LiquidRow
                             key={pool.mint}
-                            accessibilityLabel={`Scan ${pool.symbol}, ${formatTokenPrice(pool.priceUsd)}`}
+                            accessibilityLabel={t('scan.trendingToken', {
+                              symbol: pool.symbol,
+                              price: formatTokenPrice(pool.priceUsd),
+                            })}
                             onPress={() => runScan(pool.mint)}
                             style={styles.trendRow}
                           >
@@ -520,7 +614,10 @@ export default function HomeScreen() {
                                 {pool.symbol}
                               </Text>
                               <Text style={styles.meta}>
-                                Pool {formatUsdCompact(pool.liquidityUsd)} · Vol {formatUsdCompact(pool.vol24hUsd)}
+                                {t('scan.poolActivity', {
+                                  liquidity: formatUsdCompact(pool.liquidityUsd),
+                                  volume: formatUsdCompact(pool.vol24hUsd),
+                                })}
                               </Text>
                             </View>
                             <View style={styles.trendNumbers}>
@@ -549,19 +646,19 @@ export default function HomeScreen() {
                         <Ionicons name="notifications-outline" size={23} color={colors.blue} />
                       </View>
                       <Text accessibilityRole="header" style={styles.cardTitle}>
-                        Alert controls
+                        {t('alerts.controls')}
                       </Text>
                     </View>
                     <View style={styles.actionRow}>
                       <PillButton
-                        label={checkingAlerts ? 'Checking…' : 'Check alerts now'}
+                        label={t(checkingAlerts ? 'alerts.checking' : 'alerts.checkNow')}
                         busy={checkingAlerts}
                         disabled={alerts.length === 0 && !checkingAlerts}
                         style={styles.action}
                         onPress={handleCheckAllAlerts}
                       />
                       <PillButton
-                        label="Send test push"
+                        label={t('alerts.testPush')}
                         variant="soft"
                         haptic={false}
                         style={styles.action}
@@ -570,7 +667,7 @@ export default function HomeScreen() {
                     </View>
                     {alertBanner ? (
                       <Text style={styles.statusText} accessibilityLiveRegion="polite">
-                        {alertBanner}
+                        {t(alertBanner.key, alertBanner.values)}
                       </Text>
                     ) : null}
                   </View>
@@ -579,42 +676,41 @@ export default function HomeScreen() {
                     <View style={[surfaces.card, styles.card, styles.emptyCard]}>
                       <Ionicons name="pricetag-outline" size={29} color={colors.link} />
                       <Text accessibilityRole="header" style={styles.cardTitle}>
-                        No saved alerts
+                        {t('alerts.emptyTitle')}
                       </Text>
-                      <Text style={[styles.body, styles.centerText]}>
-                        Scan a token and choose Set −5% alert to save your first target.
-                      </Text>
+                      <Text style={[styles.body, styles.centerText]}>{t('alerts.emptyDescription')}</Text>
                     </View>
                   ) : (
                     <View style={styles.section}>
                       <Text accessibilityRole="header" style={styles.sectionTitle}>
-                        Saved alerts
+                        {t('alerts.saved')}
                       </Text>
                       <View style={[surfaces.card, styles.listCard]}>
                         {alerts.map((rule) => (
                           <View key={rule.id} style={styles.alertRow}>
                             <LiquidRow
-                              accessibilityLabel={`Scan ${rule.symbol} again`}
+                              accessibilityLabel={t('alerts.rescan', { symbol: rule.symbol })}
                               onPress={() => runScan(rule.mint)}
                               style={styles.alertDetail}
                             >
                               <View style={styles.rowDetails}>
                                 <Text style={styles.rowTitle}>{rule.symbol}</Text>
                                 <Text style={styles.body}>
-                                  {rule.direction === 'below' ? 'Drops below' : 'Rises above'}{' '}
-                                  {formatTokenPrice(rule.targetPriceUsd)}
+                                  {t(rule.direction === 'below' ? 'alerts.below' : 'alerts.above', {
+                                    price: formatTokenPrice(rule.targetPriceUsd),
+                                  })}
                                 </Text>
                                 <Text style={styles.meta}>
-                                  Last price {formatTokenPrice(rule.lastCheckedPriceUsd)}
-                                  {rule.triggeredAt ? ' · Triggered' : ' · Armed'}
+                                  {t('alerts.lastPrice', { price: formatTokenPrice(rule.lastCheckedPriceUsd) })} ·{' '}
+                                  {t(rule.triggeredAt ? 'alerts.triggered' : 'alerts.armed')}
                                 </Text>
                               </View>
                               <Ionicons name="chevron-forward" size={15} color={colors.link} />
                             </LiquidRow>
                             <PillButton
-                              label="Remove"
+                              label={t('alerts.remove')}
                               variant="danger"
-                              accessibilityLabel={`Remove ${rule.symbol} alert`}
+                              accessibilityLabel={t('alerts.removeToken', { symbol: rule.symbol })}
                               onPress={async () => {
                                 const next = await deleteAlertRule(rule.id)
                                 setAlerts(next)
@@ -636,18 +732,17 @@ export default function HomeScreen() {
                         <Ionicons name="wallet-outline" size={23} color={colors.blue} />
                       </View>
                       <Text accessibilityRole="header" style={styles.cardTitle}>
-                        Mobile Wallet Adapter
+                        {t('wallet.adapter')}
                       </Text>
                     </View>
-                    <Text style={styles.body}>
-                      Use Seeker Seed Vault, Phantom, Solflare or the Solana Mobile Fake Wallet.
-                    </Text>
+                    <Text style={styles.body}>{t('wallet.adapterDescription')}</Text>
 
                     <LiquidSegmentedControl
+                      sourceName="wallet-networks"
                       segments={networks.map((net) => ({
                         id: net.id,
-                        label: net.label.split(' (')[0],
-                        accessibilityLabel: net.label,
+                        label: networkLabel(net, t, true),
+                        accessibilityLabel: networkLabel(net, t),
                       }))}
                       selectedIndex={Math.max(
                         0,
@@ -658,7 +753,7 @@ export default function HomeScreen() {
 
                     {!walletAddress ? (
                       <PillButton
-                        label={walletBusy ? 'Connecting…' : 'Connect wallet'}
+                        label={t(walletBusy ? 'wallet.connecting' : 'wallet.connectWallet')}
                         icon="wallet-outline"
                         busy={walletBusy}
                         onPress={handleMwaConnect}
@@ -666,11 +761,13 @@ export default function HomeScreen() {
                     ) : (
                       <>
                         <View style={[surfaces.inset, styles.balancePanel]}>
-                          <Text style={styles.meta}>{selectedNetwork.label}</Text>
+                          <Text style={styles.meta}>{networkLabel(selectedNetwork, t)}</Text>
                           <Text style={styles.balance}>
-                            {walletBalanceSol !== null ? `${walletBalanceSol.toFixed(4)} SOL` : 'Loading balance…'}
+                            {walletBalanceSol !== null
+                              ? `${walletBalanceSol.toFixed(4)} SOL`
+                              : t('wallet.loadingBalance')}
                           </Text>
-                          <Text selectable accessibilityLabel="Connected wallet address" style={styles.address}>
+                          <Text selectable accessibilityLabel={t('wallet.address')} style={styles.address}>
                             {walletAddress}
                           </Text>
                           <CopyWalletAddress key={walletAddress} address={walletAddress} />
@@ -685,27 +782,30 @@ export default function HomeScreen() {
                           </View>
                           <View style={styles.rowDetails}>
                             <Text style={styles.rowTitle}>
-                              {seekerBadge?.hasSeekerGenesisToken
-                                ? 'Seeker Genesis Token verified'
-                                : 'Seeker Genesis Token check'}
+                              {t(seekerBadge?.hasSeekerGenesisToken ? 'wallet.seekerVerified' : 'wallet.seekerCheck')}
                             </Text>
                             <Text style={styles.meta}>
                               {seekerBadge
-                                ? `Tier ${seekerBadge.tier} · ${seekerBadge.token2022Count} Mainnet Token-2022 accounts`
-                                : 'Checking Solana Mainnet Token-2022 accounts…'}
+                                ? t('wallet.seekerDetails', {
+                                    tier: t(
+                                      seekerBadge.hasSeekerGenesisToken ? 'wallet.seekerTier' : 'wallet.standardTier',
+                                    ),
+                                    count: seekerBadge.token2022Count,
+                                  })
+                                : t('wallet.seekerChecking')}
                             </Text>
                           </View>
                         </View>
 
                         <View style={styles.actionRow}>
                           <PillButton
-                            label="Sign message"
+                            label={t('wallet.sign')}
                             disabled={walletBusy}
                             style={styles.action}
                             onPress={handleMwaSignMessage}
                           />
                           <PillButton
-                            label="Send 0-SOL memo"
+                            label={t('wallet.sendMemo')}
                             variant="ink"
                             disabled={walletBusy}
                             style={styles.action}
@@ -713,12 +813,12 @@ export default function HomeScreen() {
                           />
                         </View>
                         <PillButton
-                          label="Disconnect wallet"
+                          label={t('wallet.disconnect')}
                           variant="danger"
                           disabled={walletBusy}
                           onPress={async () => {
                             await disconnect()
-                            setWalletMsg('Wallet disconnected.')
+                            setWalletMsg({ key: 'wallet.disconnected' })
                           }}
                         />
                       </>
@@ -726,23 +826,43 @@ export default function HomeScreen() {
 
                     {walletMsg ? (
                       <Text style={styles.statusText} accessibilityLiveRegion="polite">
-                        {walletMsg}
+                        {t(walletMsg.key, walletMsg.values)}
                       </Text>
                     ) : null}
                     <AttributionPill />
                   </View>
 
                   <View style={[surfaces.card, styles.card]}>
+                    <View style={styles.cardHeading}>
+                      <View style={[styles.glyphTile, styles.blueTile]}>
+                        <Ionicons name="globe-outline" size={23} color={colors.blue} />
+                      </View>
+                      <View style={styles.rowDetails}>
+                        <Text accessibilityRole="header" style={styles.cardTitle}>
+                          {t('language.title')}
+                        </Text>
+                        <Text style={styles.meta}>{activeLanguage.nativeName}</Text>
+                      </View>
+                    </View>
+                    <LiquidSegmentedControl
+                      sourceName="wallet-language"
+                      segments={languageSegments}
+                      selectedIndex={languageIndex}
+                      onSelect={selectLanguage}
+                    />
+                  </View>
+
+                  <View style={[surfaces.card, styles.card]}>
                     <Text accessibilityRole="header" style={styles.cardTitle}>
-                      Zero-Key CoinGecko Proxy
+                      {t('wallet.proxyTitle')}
                     </Text>
-                    <Text style={styles.body}>Choose the server ScanGuard uses to fetch CoinGecko data.</Text>
+                    <Text style={styles.body}>{t('wallet.proxyDescription')}</Text>
                     <View style={styles.proxyRow}>
                       <TextInput
                         value={proxyUrlDraft}
                         onChangeText={setProxyUrlDraft}
-                        accessibilityLabel="Zero-Key Proxy URL"
-                        placeholder="Proxy URL"
+                        accessibilityLabel={t('wallet.proxyUrl')}
+                        placeholder={t('wallet.proxyUrl')}
                         placeholderTextColor={colors.muted}
                         selectionColor={colors.blue}
                         autoCapitalize="none"
@@ -751,18 +871,18 @@ export default function HomeScreen() {
                         style={[surfaces.inset, styles.proxyInput]}
                       />
                       <PillButton
-                        label="Save"
+                        label={t('wallet.save')}
                         onPress={async () => {
                           Keyboard.dismiss()
                           await setActiveProxyUrl(proxyUrlDraft)
-                          setProxySavedMsg('Proxy URL saved.')
-                          setTimeout(() => setProxySavedMsg(null), 2000)
+                          setProxySaved(true)
+                          setTimeout(() => setProxySaved(false), 2000)
                         }}
                       />
                     </View>
-                    {proxySavedMsg ? (
+                    {proxySaved ? (
                       <Text style={styles.statusText} accessibilityLiveRegion="polite">
-                        {proxySavedMsg}
+                        {t('wallet.proxySaved')}
                       </Text>
                     ) : null}
                   </View>
@@ -779,8 +899,9 @@ export default function HomeScreen() {
         interactive
         onPress={handleBrandPress}
         accessible
+        importantForAccessibility={scannerOpen ? 'no-hide-descendants' : 'auto'}
         accessibilityRole="button"
-        accessibilityLabel={`ScanGuard home, Seeker. ${attributionLabel}`}
+        accessibilityLabel={`${t('brand.home')} ${attributionLabel}`}
         accessibilityActions={[{ name: 'activate' }]}
         onAccessibilityAction={handleBrandPress}
         style={[styles.brandPill, { left, top, maxWidth: width - left - right - walletPillWidth - 8 }]}
@@ -797,7 +918,7 @@ export default function HomeScreen() {
               SEEKER
             </Text>
           </View>
-          <Text style={styles.brandAttribution} maxFontSizeMultiplier={1.2} numberOfLines={1}>
+          <Text style={styles.brandAttribution} maxFontSizeMultiplier={1.2}>
             {attributionLabel}
           </Text>
         </View>
@@ -809,8 +930,9 @@ export default function HomeScreen() {
         interactive={!connectPending}
         onPress={handleWalletPillPress}
         accessible
+        importantForAccessibility={scannerOpen ? 'no-hide-descendants' : 'auto'}
         accessibilityRole="button"
-        accessibilityLabel={walletAddress ? 'Open connected wallet' : 'Connect wallet via Mobile Wallet Adapter'}
+        accessibilityLabel={t(walletAddress ? 'wallet.open' : 'wallet.connectWithAdapter')}
         accessibilityState={{ busy: connectPending, disabled: connectPending }}
         accessibilityActions={[{ name: 'activate' }]}
         onAccessibilityAction={() => {
@@ -824,12 +946,13 @@ export default function HomeScreen() {
           <Ionicons name={walletAddress ? 'wallet' : 'wallet-outline'} size={18} color={colors.blue} />
         )}
         <Text style={styles.walletPillText} maxFontSizeMultiplier={1.15} numberOfLines={1}>
-          {walletAddress ? `${walletAddress.slice(0, 4)}…${walletAddress.slice(-4)}` : 'Connect'}
+          {walletAddress ? `${walletAddress.slice(0, 4)}…${walletAddress.slice(-4)}` : t('wallet.connect')}
         </Text>
       </AndroidGlassView>
 
       <View
         pointerEvents="box-none"
+        importantForAccessibility={scannerOpen ? 'no-hide-descendants' : 'auto'}
         style={[styles.dockAssembly, { left: dockLeft, right: dockRight, bottom: Math.max(insets.bottom, 10) + 10 }]}
       >
         <AndroidGlassTabs
@@ -842,12 +965,13 @@ export default function HomeScreen() {
           {tabs.map(({ id, label, icon, selectedIcon }, index) => {
             const selected = tabIndex === index
             const color = selected && Platform.OS !== 'android' ? colors.link : colors.ink
+            const text = t(label)
             return (
               <View
                 key={id}
                 style={styles.tab}
                 accessible
-                accessibilityLabel={label}
+                accessibilityLabel={text}
                 accessibilityRole="tab"
                 accessibilityState={{ selected }}
                 accessibilityActions={[{ name: 'activate' }]}
@@ -860,7 +984,7 @@ export default function HomeScreen() {
                   numberOfLines={1}
                   adjustsFontSizeToFit
                 >
-                  {label}
+                  {text}
                 </Text>
               </View>
             )
@@ -872,7 +996,7 @@ export default function HomeScreen() {
           interactive
           accessible
           accessibilityRole="button"
-          accessibilityLabel="Quick scan QR code"
+          accessibilityLabel={t('scan.quickQr')}
           accessibilityActions={[{ name: 'activate' }]}
           onAccessibilityAction={() => setScannerOpen(true)}
           onPress={() => setScannerOpen(true)}
@@ -896,6 +1020,7 @@ export default function HomeScreen() {
 }
 
 function CopyWalletAddress({ address }: { address: string }) {
+  const { t } = useI18n()
   const [copied, setCopied] = useState(false)
   const reset = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
@@ -903,7 +1028,7 @@ function CopyWalletAddress({ address }: { address: string }) {
 
   return (
     <PillButton
-      label={copied ? 'Copied' : 'Copy wallet address'}
+      label={t(copied ? 'wallet.copied' : 'wallet.copyAddress')}
       icon={copied ? 'checkmark' : 'copy-outline'}
       variant={copied ? 'green' : 'soft'}
       style={styles.copyChip}
@@ -927,6 +1052,7 @@ type ScanHeroProps = {
 }
 
 function ScanHero({ mintInput, onChangeMint, onScan, onOpenCamera, onLayout, showArtwork }: ScanHeroProps) {
+  const { t } = useI18n()
   const breath = useSharedValue(0)
   const lensMotion = useAnimatedStyle(() => ({ transform: [{ scale: 1 + 0.028 * breath.get() }] }))
 
@@ -963,9 +1089,9 @@ function ScanHero({ mintInput, onChangeMint, onScan, onOpenCamera, onLayout, sho
       <View style={styles.heroSpotlight}>
         <View style={styles.heroCopy}>
           <Text accessibilityRole="header" style={styles.heroTitle}>
-            Scan before you swap
+            {t('scan.heroTitle')}
           </Text>
-          <Text style={styles.heroBody}>See pool depth, holder concentration and mint permissions.</Text>
+          <Text style={styles.heroBody}>{t('scan.heroDescription')}</Text>
         </View>
         {showArtwork ? (
           <Animated.View
@@ -989,7 +1115,7 @@ function ScanHero({ mintInput, onChangeMint, onScan, onOpenCamera, onLayout, sho
       </View>
 
       <PillButton
-        label="Scan Token QR"
+        label={t('scan.tokenQr')}
         icon="scan-outline"
         variant="white"
         haptic={Haptics.ImpactFeedbackStyle.Medium}
@@ -1000,10 +1126,10 @@ function ScanHero({ mintInput, onChangeMint, onScan, onOpenCamera, onLayout, sho
       <View style={styles.searchBar}>
         <Ionicons name="search-outline" size={19} color={colors.white} />
         <TextInput
-          accessibilityLabel="Solana mint or Solscan URL"
+          accessibilityLabel={t('scan.mintLabel')}
           value={mintInput}
           onChangeText={onChangeMint}
-          placeholder="Paste mint or Solscan URL"
+          placeholder={t('scan.mintPlaceholder')}
           placeholderTextColor="#EAF3FF"
           selectionColor="#BAFFF0"
           autoCapitalize="none"
@@ -1012,7 +1138,7 @@ function ScanHero({ mintInput, onChangeMint, onScan, onOpenCamera, onLayout, sho
           onSubmitEditing={onScan}
           style={styles.searchInput}
         />
-        <LiquidSurfaceButton accessibilityLabel="Scan entered token" onPress={onScan} style={styles.searchSubmit}>
+        <LiquidSurfaceButton accessibilityLabel={t('scan.submit')} onPress={onScan} style={styles.searchSubmit}>
           <Ionicons name="arrow-forward" size={19} color={colors.link} />
         </LiquidSurfaceButton>
       </View>
@@ -1035,6 +1161,18 @@ const styles = StyleSheet.create({
   },
   content: { width: '100%', maxWidth: 620, alignSelf: 'center', gap: sectionGap },
   pageHeading: { gap: 6 },
+  headingActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  languagePill: {
+    minHeight: 32,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  languagePillText: { color: colors.link, fontSize: 11, fontWeight: '700' },
+  languageDisclosure: { overflow: 'hidden' },
+  languagePanel: { position: 'absolute', left: 0, right: 0, top: 0, paddingTop: 8 },
   pageTitle: { color: colors.ink, fontSize: 32, fontWeight: '800', letterSpacing: -0.8 },
   body: { color: colors.muted, fontSize: 14, lineHeight: 21 },
   meta: { color: colors.muted, fontSize: 12, lineHeight: 17 },

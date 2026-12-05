@@ -1,3 +1,5 @@
+import type { Translate } from '@/lib/i18n'
+
 const BASE58_MINT_RE = /[1-9A-HJ-NP-Za-km-z]{32,44}/g
 
 /**
@@ -44,10 +46,10 @@ export function formatTokenPrice(price: number): string {
   return `$${price.toExponential(2)}`
 }
 
-export function formatPoolAge(hours: number | null): string {
-  if (hours === null || !Number.isFinite(hours)) return 'Unknown'
-  if (hours < 24) return `${hours.toFixed(1)}h old`
+export function formatPoolAge(hours: number | null, t: Translate): string {
+  if (hours === null || !Number.isFinite(hours)) return t('result.ageUnknown')
+  if (hours < 24) return t('result.ageHours', { count: hours.toFixed(1) })
   const days = hours / 24
-  if (days < 60) return `${Math.round(days)}d old`
-  return `${(days / 30).toFixed(1)} mo old`
+  if (days < 60) return t('result.ageDays', { count: Math.round(days) })
+  return t('result.ageMonths', { count: (days / 30).toFixed(1) })
 }

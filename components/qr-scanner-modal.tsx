@@ -1,13 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Linking, Modal, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
-import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ActivityIndicator, BackHandler, Linking, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { AndroidGlassView, GlassBackdropSource } from 'expo-android-glass-view'
-import { CameraView, useCameraPermissions } from 'expo-camera'
+import { CameraView, type BarcodeSettings, useCameraPermissions } from 'expo-camera'
 import * as Haptics from 'expo-haptics'
 import { NavigationBar } from 'expo-navigation-bar'
 import { StatusBar } from 'expo-status-bar'
-import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import Animated, {
   cancelAnimation,
   Easing,
@@ -17,7 +16,9 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
 import { PillButton } from '@/components/liquid-glass'
+import { useI18n } from '@/lib/i18n'
 import { extractSolanaMint } from '@/lib/qr-parser'
 
 interface QrScannerModalProps {
@@ -31,46 +32,29 @@ const closeSize = 48
 const torchSize = 52
 const hudGap = 12
 const cornerSize = 32
-const darkGlass = {
+const qrSettings: BarcodeSettings = { barcodeTypes: ['qr'] }
+const hudGlass = {
+  backdropSource: 'camera',
   glassEffectStyle: 'clear',
   theme: 'dark',
-  tintColor: 'rgba(255,255,255,0.08)',
+  tintColor: 'rgba(255,255,255,0.10)',
   fallbackColor: 'rgba(18,28,44,0.28)',
-  blurRadius: 2.2,
+  blurRadius: 2.4,
   refraction: true,
 } as const
 
-export function QrScannerModal(props: QrScannerModalProps) {
-  return (
-    <Modal
-      animationType="slide"
-      onRequestClose={props.onClose}
-      statusBarTranslucent
-      navigationBarTranslucent
-      hardwareAccelerated
-    >
-      <GestureHandlerRootView style={styles.modalRoot}>
-        <SafeAreaProvider>
-          <QrScannerContent {...props} />
-        </SafeAreaProvider>
-      </GestureHandlerRootView>
-    </Modal>
-  )
-}
-
-function QrScannerContent({ onClose, onMintScanned }: QrScannerModalProps) {
+export function QrScannerModal({ onClose, onMintScanned }: QrScannerModalProps) {
+  const { t } = useI18n()
   const insets = useSafeAreaInsets()
   const window = useWindowDimensions()
   const [viewport, setViewport] = useState<{ width: number; height: number } | null>(null)
   const { width, height } = viewport ?? window
   const [permission, requestPermission] = useCameraPermissions()
-  const [errorText, setErrorText] = useState<string | null>(null)
+  const [errorKey, setErrorKey] = useState<'camera.invalidQr' | 'camera.unavailable' | null>(null)
   const [cameraReady, setCameraReady] = useState(false)
   const [torchOn, setTorchOn] = useState(false)
   const scanLocked = useRef(false)
   const canScan = permission?.granted === true
-  const backdropSource = canScan ? 'camera' : 'scanner-ambient'
-  const hudGlass = { ...darkGlass, backdropSource }
 
   const side = Math.max(18, insets.left + 12, insets.right + 12)
   const hudWidth = Math.min(480, width - side * 2)
@@ -82,6 +66,40 @@ function QrScannerContent({ onClose, onMintScanned }: QrScannerModalProps) {
   const reticleSize = Math.min(284, hudWidth - 24, stageHeight - 12)
   const reticleLeft = (width - reticleSize) / 2
   const reticleTop = stageTop + (stageHeight - reticleSize) / 2
+
+  const transition = useSharedValue(0)
+  const overlay = useAnimatedStyle(() => ({
+    opacity: transition.get(),
+    transform: [{ translateY: (1 - transition.get()) * 18 }],
+  }))
+
+  const dismiss = useCallback(
+    (mint?: string, raw?: string) => {
+      if (scanLocked.current) return
+      scanLocked.current = true
+      transition.set(
+        withTiming(0, { duration: 180, easing: Easing.in(Easing.cubic) }, (finished) => {
+          if (!finished) return
+          if (mint && raw) scheduleOnRN(onMintScanned, mint, raw)
+          else scheduleOnRN(onClose)
+        }),
+      )
+    },
+    [onClose, onMintScanned, transition],
+  )
+
+  useEffect(() => {
+    transition.set(withTiming(1, { duration: 240, easing: Easing.out(Easing.cubic) }))
+    return () => cancelAnimation(transition)
+  }, [transition])
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      dismiss()
+      return true
+    })
+    return () => subscription.remove()
+  }, [dismiss])
 
   const sweep = useSharedValue(0)
   const laser = useAnimatedStyle(() => ({
@@ -108,43 +126,44 @@ function QrScannerContent({ onClose, onMintScanned }: QrScannerModalProps) {
     if (scanLocked.current) return
     const mint = extractSolanaMint(data)
     if (!mint) {
-      setErrorText('Try a QR code for a Solana token or Solana Pay.')
+      setErrorKey('camera.invalidQr')
       return
     }
-    scanLocked.current = true
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {})
-    onMintScanned(mint, data)
+    dismiss(mint, data)
   }
 
   const toggleTorch = () => {
-    if (cameraReady) setTorchOn((enabled) => !enabled)
+    if (cameraReady && !scanLocked.current) setTorchOn((enabled) => !enabled)
   }
 
   return (
-    <View
-      style={styles.root}
+    <Animated.View
+      accessibilityViewIsModal
+      collapsable={false}
+      style={[styles.root, overlay]}
       onLayout={({ nativeEvent: { layout } }) => setViewport({ width: layout.width, height: layout.height })}
     >
       <StatusBar style="light" />
       <NavigationBar style="light" />
 
-      <GlassBackdropSource name={backdropSource} style={StyleSheet.absoluteFill}>
-        {canScan ? (
+      <View pointerEvents="none" style={styles.ambient} />
+      <GlassBackdropSource name="camera" style={StyleSheet.absoluteFill}>
+        {canScan && (
           <CameraView
+            testID="scanner-glass-camera"
             style={StyleSheet.absoluteFill}
             facing="back"
             enableTorch={torchOn}
-            barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+            barcodeScannerSettings={qrSettings}
             onBarcodeScanned={handleBarcode}
             onCameraReady={() => setCameraReady(true)}
             onMountError={() => {
               setCameraReady(false)
               setTorchOn(false)
-              setErrorText('Camera unavailable. Close and reopen the scanner to try again.')
+              setErrorKey('camera.unavailable')
             }}
           />
-        ) : (
-          <View pointerEvents="none" style={styles.ambient} />
         )}
       </GlassBackdropSource>
 
@@ -155,10 +174,10 @@ function QrScannerContent({ onClose, onMintScanned }: QrScannerModalProps) {
         style={[styles.header, { top, left: hudLeft, width: hudWidth - closeSize - hudGap }]}
       >
         <Text accessibilityRole="header" style={styles.title} maxFontSizeMultiplier={1.35}>
-          Scan QR code
+          {t('camera.title')}
         </Text>
         <Text style={styles.subtitle} maxFontSizeMultiplier={1.3}>
-          Solana tokens &amp; Solana Pay
+          {t('camera.subtitle')}
         </Text>
       </AndroidGlassView>
 
@@ -168,13 +187,13 @@ function QrScannerContent({ onClose, onMintScanned }: QrScannerModalProps) {
         interactive
         accessible
         accessibilityRole="button"
-        accessibilityLabel="Close QR scanner"
+        accessibilityLabel={t('camera.close')}
         accessibilityActions={[{ name: 'activate' }]}
-        onAccessibilityAction={onClose}
-        onPress={onClose}
+        onAccessibilityAction={() => dismiss()}
+        onPress={() => dismiss()}
         style={[styles.close, { top, left: hudLeft + hudWidth - closeSize }]}
       >
-        <Ionicons name="close" size={26} color="#FFFFFF" />
+        <Ionicons name="close" size={26} color="#FFFFFF" style={styles.iconShadow} />
       </AndroidGlassView>
 
       {canScan ? (
@@ -211,7 +230,7 @@ function QrScannerContent({ onClose, onMintScanned }: QrScannerModalProps) {
             interactive={cameraReady}
             accessible
             accessibilityRole="switch"
-            accessibilityLabel="Scanner flashlight"
+            accessibilityLabel={t('camera.flashlight')}
             accessibilityState={{ checked: torchOn, disabled: !cameraReady }}
             accessibilityActions={[{ name: 'activate' }]}
             onAccessibilityAction={toggleTorch}
@@ -223,29 +242,31 @@ function QrScannerContent({ onClose, onMintScanned }: QrScannerModalProps) {
               name={torchOn ? 'flashlight' : 'flashlight-outline'}
               size={23}
               color={torchOn ? amberLight : '#FFFFFF'}
+              style={styles.iconShadow}
             />
           </AndroidGlassView>
 
           <AndroidGlassView
             {...hudGlass}
             pointerEvents="none"
-            cornerRadius={errorText ? 22 : 999}
+            cornerRadius={errorKey ? 22 : 999}
             style={[
               styles.instruction,
               { left: hudLeft + torchSize + hudGap, width: hudWidth - torchSize - hudGap, bottom },
             ]}
           >
             <Ionicons
-              name={errorText ? 'alert-circle-outline' : 'scan-outline'}
+              name={errorKey ? 'alert-circle-outline' : 'scan-outline'}
               size={20}
-              color={errorText ? amberLight : mintLight}
+              color={errorKey ? amberLight : mintLight}
+              style={styles.iconShadow}
             />
             <Text
-              style={[styles.hint, errorText && styles.error]}
+              style={[styles.hint, errorKey && styles.error]}
               accessibilityLiveRegion="polite"
               maxFontSizeMultiplier={1.4}
             >
-              {errorText ?? (cameraReady ? 'Align the QR code inside the frame' : 'Starting camera…')}
+              {t(errorKey ?? (cameraReady ? 'camera.align' : 'camera.starting'))}
             </Text>
           </AndroidGlassView>
         </>
@@ -258,17 +279,17 @@ function QrScannerContent({ onClose, onMintScanned }: QrScannerModalProps) {
           {!permission ? (
             <>
               <ActivityIndicator color={mintLight} />
-              <Text style={styles.info}>Checking camera permission…</Text>
+              <Text style={styles.info}>{t('camera.permissionChecking')}</Text>
             </>
           ) : (
             <>
               <Ionicons name="camera-outline" size={30} color={mintLight} />
               <Text accessibilityRole="header" style={styles.title}>
-                Allow camera access
+                {t('camera.permissionTitle')}
               </Text>
-              <Text style={styles.info}>Scan token QR codes, DexScreener links and Solana Pay QR codes.</Text>
+              <Text style={styles.info}>{t('camera.permissionDescription')}</Text>
               <PillButton
-                label={permission.canAskAgain ? 'Allow camera' : 'Open settings'}
+                label={t(permission.canAskAgain ? 'camera.allow' : 'camera.settings')}
                 variant="white"
                 onPress={() => (permission.canAskAgain ? requestPermission() : Linking.openSettings())}
               />
@@ -276,13 +297,12 @@ function QrScannerContent({ onClose, onMintScanned }: QrScannerModalProps) {
           )}
         </AndroidGlassView>
       )}
-    </View>
+    </Animated.View>
   )
 }
 
 const styles = StyleSheet.create({
-  modalRoot: { flex: 1, backgroundColor: '#080D16' },
-  root: { flex: 1, justifyContent: 'center', backgroundColor: '#080D16' },
+  root: { ...StyleSheet.absoluteFill, zIndex: 10, elevation: 10, justifyContent: 'center', backgroundColor: '#0A1524' },
   ambient: {
     ...StyleSheet.absoluteFill,
     backgroundColor: '#0A1524',
@@ -315,6 +335,11 @@ const styles = StyleSheet.create({
     textShadowRadius: 3,
   },
   close: { position: 'absolute', width: closeSize, height: closeSize, alignItems: 'center', justifyContent: 'center' },
+  iconShadow: {
+    textShadowColor: 'rgba(0,0,0,0.55)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
+  },
   permissionCard: {
     alignSelf: 'center',
     alignItems: 'center',

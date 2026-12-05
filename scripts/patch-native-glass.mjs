@@ -2,6 +2,8 @@ import { readFileSync, writeFileSync } from 'node:fs'
 
 const glass = 'expo-android-glass-view/android/src/main/java/expo/modules/androidglassview'
 const camera = 'expo-camera/android/src/main/java/expo/modules/camera'
+const cameraFrameTag = '0x76CA0001'
+const cameraViewId = 'scanner-glass-camera'
 
 const patches = [
   [
@@ -400,12 +402,9 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.RenderNode
 import android.os.Build
-import android.os.SystemClock
 import android.view.Choreographer
 import android.view.View
-import android.view.ViewGroup
 import android.view.ViewTreeObserver
-import java.lang.reflect.Method
 `,
       ],
       [
@@ -425,62 +424,27 @@ import java.lang.reflect.Method
     }
 
   private var liveRefreshRunning = false
-  private var cameraSmallBitmap: Bitmap? = null
-  private var cameraSmallCanvas: Canvas? = null
-  private var lastCameraCaptureMs = 0L
-  private var cachedPreviewView: WeakReference<View>? = null
-  private var cachedGetBitmap: Method? = null
+  private var cameraFrameRecorded = false
   private val cameraPaint = Paint(Paint.FILTER_BITMAP_FLAG)
   private val cameraDst = RectF()
 
-  private fun findPreviewView(root: View): View? {
-    if (root.javaClass.name == "androidx.camera.view.PreviewView") return root
-    if (root is ViewGroup) {
-      for (i in 0 until root.childCount) {
-        findPreviewView(root.getChildAt(i))?.let { return it }
-      }
+  private fun cameraFrame(): Bitmap? {
+    for (index in 0 until childCount) {
+      val child = getChildAt(index)
+      val frame = child.getTag(${cameraFrameTag}) as? Bitmap ?: continue
+      if (child.visibility == VISIBLE && !frame.isRecycled) return frame
     }
     return null
   }
 
-  private fun refreshCameraBitmap(): Boolean {
-    val now = SystemClock.uptimeMillis()
-    if (now - lastCameraCaptureMs < 48L) return cameraSmallBitmap != null
-    val pv = cachedPreviewView?.get()?.takeIf { it.isAttachedToWindow } ?: findPreviewView(this)?.also {
-      cachedPreviewView = WeakReference(it)
-      cachedGetBitmap = try { it.javaClass.getMethod("getBitmap") } catch (_: Throwable) { null }
-    } ?: return false
-    val method = cachedGetBitmap ?: return false
-    val raw = try { method.invoke(pv) as? Bitmap } catch (_: Throwable) { null } ?: return cameraSmallBitmap != null
-    lastCameraCaptureMs = now
-    try {
-      val tw = (width / 4).coerceIn(96, 320)
-      val th = (height / 4).coerceIn(96, 640)
-      var small = cameraSmallBitmap
-      if (small == null || small.width != tw || small.height != th) {
-        small = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
-        cameraSmallBitmap = small
-        cameraSmallCanvas = Canvas(small)
-      }
-      cameraDst.set(0f, 0f, tw.toFloat(), th.toFloat())
-      cameraSmallCanvas?.drawBitmap(raw, null, cameraDst, cameraPaint)
-    } finally {
-      if (!raw.isRecycled) raw.recycle()
-    }
-    return true
-  }
+  internal val hasCameraFrame: Boolean
+    get() = cameraFrameRecorded && captureNode?.hasDisplayList() == true && cameraFrame() != null
 
   private val liveFrame = object : Choreographer.FrameCallback {
     override fun doFrame(frameTimeNanos: Long) {
       if (!liveRefreshRunning) return
       val name = sourceName ?: return
-      if (name == "camera" && width > 0 && height > 0) {
-        val prev = lastCameraCaptureMs
-        refreshCameraBitmap()
-        if (lastCameraCaptureMs != prev) invalidate()
-      } else {
-        invalidate()
-      }
+      invalidate()
       if (liveRefreshRunning && sourceName == name) Choreographer.getInstance().postFrameCallback(this)
     }
   }
@@ -495,7 +459,7 @@ import java.lang.reflect.Method
 
   private fun startLiveRefresh() {
     val name = sourceName ?: return
-    if (liveRefreshRunning || (name != "camera" && !name.startsWith("live"))) return
+    if (liveRefreshRunning || !name.startsWith("live")) return
     liveRefreshRunning = true
     Choreographer.getInstance().postFrameCallback(liveFrame)
   }
@@ -521,10 +485,10 @@ import java.lang.reflect.Method
   override fun onDetachedFromWindow() {
     stopLiveRefresh()
     viewTreeObserver.removeOnScrollChangedListener(scrollListener)
-    cameraSmallBitmap = null
-    cameraSmallCanvas = null
-    cachedPreviewView = null
-    cachedGetBitmap = null
+    if (sourceName == "camera") {
+      cameraFrameRecorded = false
+      captureNode?.discardDisplayList()
+    }
     sourceName?.let { GlassSources.unregister(it, this) }`,
       ],
       [
@@ -536,11 +500,14 @@ import java.lang.reflect.Method
         if (child.visibility == VISIBLE) drawChild(recording, child, time)
       }
     } finally {`,
-        `    try {
-      val camBmp = if (sourceName == "camera") cameraSmallBitmap?.takeIf { !it.isRecycled } else null
-      if (camBmp != null) {
-        cameraDst.set(0f, 0f, width.toFloat(), height.toFloat())
-        recording.drawBitmap(camBmp, null, cameraDst, cameraPaint)
+        `    cameraFrameRecorded = false
+    try {
+      if (sourceName == "camera") {
+        cameraFrame()?.let { frame ->
+          cameraDst.set(0f, 0f, width.toFloat(), height.toFloat())
+          recording.drawBitmap(frame, null, cameraDst, cameraPaint)
+          cameraFrameRecorded = true
+        }
       } else {
         background?.draw(recording)
         val time = drawingTime
@@ -551,18 +518,229 @@ import java.lang.reflect.Method
       }
     } finally {`,
       ],
+      [
+        '      val found = GlassSources.find(name) ?: return null\n',
+        `      val found = GlassSources.find(name) ?: return null
+      if (name == "camera" && (!found.hasCameraFrame || view.windowToken != found.windowToken)) return null
+`,
+      ],
     ],
   ],
   [
     `${camera}/ExpoCameraView.kt`,
     [
       [
+        'import android.graphics.ImageFormat\n',
+        'import android.graphics.Bitmap\nimport android.graphics.Color\nimport android.graphics.ImageFormat\n',
+      ],
+      [
+        'import android.os.SystemClock\n',
+        'import android.os.Build\nimport android.os.Handler\nimport android.os.Looper\nimport android.os.SystemClock\n',
+      ],
+      ['import android.util.Size\n', 'import android.util.Rational\nimport android.util.Size\n'],
+      [
+        'import androidx.camera.core.UseCaseGroup\n',
+        'import androidx.camera.core.UseCaseGroup\nimport androidx.camera.core.ViewPort\n',
+      ],
+      [
+        'import expo.modules.camera.analyzers.BarcodeAnalyzer\n',
+        'import expo.modules.camera.analyzers.BarcodeAnalyzer\nimport expo.modules.camera.analyzers.GlassCameraFrames\n',
+      ],
+      [
+        'import kotlinx.coroutines.cancel\n',
+        'import kotlinx.coroutines.asExecutor\nimport kotlinx.coroutines.cancel\n',
+      ],
+      [
+        '        imageAnalysisUseCase?.targetRotation = rotation',
+        '        if (!useGlassCamera) imageAnalysisUseCase?.targetRotation = rotation',
+      ],
+      [
         '  private var previewView = PreviewView(context).apply {\n    elevation = 0f\n  }',
-        `  private var previewView = PreviewView(context).apply {
-    implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        `  private val wantsGlassCamera: Boolean
+    get() = tag == "${cameraViewId}" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+  private var useGlassCamera = false
+  private val glassHandler = Handler(Looper.getMainLooper())
+  @Volatile private var glassFrameSize: Size? = null
+  private var glassFrameGeneration = 0
+  private var lastAnalysisFrameMs: Long? = null
+  private var lastPublishedFrameMs = 0L
+  private val previewFallback = Runnable { refreshGlassPreviewFallback() }
+
+  private var previewView = PreviewView(context).apply {
     elevation = 0f
+  }
+
+  private fun publishGlassFrame(frame: Bitmap?) {
+    lastPublishedFrameMs = if (frame != null) SystemClock.uptimeMillis() else 0L
+    setTag(${cameraFrameTag}, frame)
+    (parent as? View)?.invalidate()
+  }
+
+  private fun startGlassCameraFrames() {
+    glassHandler.removeCallbacks(previewFallback)
+    if (!useGlassCamera || !isAttachedToWindow) return
+    lastAnalysisFrameMs = null
+    glassHandler.postDelayed(previewFallback, 600L)
+  }
+
+  private fun refreshGlassPreviewFallback() {
+    if (!useGlassCamera || !isAttachedToWindow) return
+    val now = SystemClock.uptimeMillis()
+    val lastAnalysis = lastAnalysisFrameMs
+    if (lastAnalysis == null || now - lastAnalysis >= 600L) {
+      val frame = if (previewView.previewStreamState.value == PreviewView.StreamState.STREAMING) {
+        try { snapshotGlassPreview() } catch (_: RuntimeException) { null }
+      } else null
+      if (frame != null) {
+        publishGlassFrame(frame)
+      } else if (getTag(${cameraFrameTag}) != null && now - lastPublishedFrameMs >= 850L) {
+        publishGlassFrame(null)
+      }
+    }
+    glassHandler.postDelayed(previewFallback, 125L)
+  }
+
+  private fun snapshotGlassPreview(): Bitmap? {
+    val size = glassFrameSize ?: return null
+    val raw = previewView.bitmap ?: return null
+    val frame = Bitmap.createScaledBitmap(raw, size.width, size.height, true)
+    for (row in 0..4) {
+      for (column in 0..4) {
+        val pixel = frame.getPixel(column * (frame.width - 1) / 4, row * (frame.height - 1) / 4)
+        if (Color.alpha(pixel) != 0 && (pixel and 0x00ffffff) != 0) return frame
+      }
+    }
+    return null
+  }
+
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    startGlassCameraFrames()
+  }
+
+  override fun onDetachedFromWindow() {
+    glassHandler.removeCallbacks(previewFallback)
+    if (useGlassCamera) publishGlassFrame(null)
+    super.onDetachedFromWindow()
   }`,
       ],
+      [
+        '  override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {\n',
+        `  override fun setTag(tag: Any?) {
+    val previous = this.tag
+    super.setTag(tag)
+    if (previous != tag && (tag == "${cameraViewId}" || previous == "${cameraViewId}")) {
+      shouldCreateCamera = true
+    }
+  }
+
+  override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+`,
+      ],
+      [
+        '      previewView.layout(0, 0, width, height)\n',
+        `      previewView.layout(0, 0, width, height)
+      glassFrameSize = GlassCameraFrames.sizeForViewport(width, height)
+`,
+      ],
+      [
+        '    val resolutionSelector = buildResolutionSelector()\n',
+        `    val resolutionSelector = buildResolutionSelector()
+    useGlassCamera = wantsGlassCamera
+    if (useGlassCamera) {
+      previewView.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+      previewView.setBackgroundColor(Color.TRANSPARENT)
+    }
+    val glassViewPort = if (useGlassCamera) previewView.viewPort ?: ViewPort.Builder(
+      Rational(
+        previewView.width.takeIf { it > 0 } ?: 9,
+        previewView.height.takeIf { it > 0 } ?: 16
+      ),
+      display?.rotation ?: Surface.ROTATION_0
+    ).build() else null
+`,
+      ],
+      [
+        '    val useCases = UseCaseGroup.Builder().apply {\n      addUseCase(preview)',
+        `    val useCases = UseCaseGroup.Builder().apply {
+      glassViewPort?.let { setViewPort(it) }
+      addUseCase(preview)`,
+      ],
+      [
+        '    this.cameraProvider = cameraProvider\n  }',
+        '    this.cameraProvider = cameraProvider\n    startGlassCameraFrames()\n  }',
+      ],
+      [
+        '      .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)\n      .build()',
+        `      .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+      .apply {
+        if (useGlassCamera) {
+          setTargetRotation(this@ExpoCameraView.display?.rotation ?: Surface.ROTATION_0)
+          setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888)
+        }
+      }
+      .build()`,
+      ],
+      [
+        `            barcodeAnalyzer = BarcodeAnalyzer(barcodeFormats) {
+              onBarcodeScanned(it)
+            }.also {
+              analyzer.setAnalyzer(ContextCompat.getMainExecutor(context), it)
+            }`,
+        `            val generation = glassFrameGeneration
+            barcodeAnalyzer = BarcodeAnalyzer(barcodeFormats) {
+              if (!useGlassCamera || (glassFrameGeneration == generation && isAttachedToWindow)) onBarcodeScanned(it)
+            }.also { barcode ->
+              if (useGlassCamera) {
+                barcode.glassFrames = GlassCameraFrames(
+                  viewport = { glassFrameSize },
+                  publish = { frame ->
+                    glassHandler.post {
+                      if (glassFrameGeneration == generation && isAttachedToWindow) {
+                        lastAnalysisFrameMs = SystemClock.uptimeMillis()
+                        publishGlassFrame(frame)
+                      }
+                    }
+                  }
+                )
+              }
+              val executor = if (useGlassCamera) Dispatchers.Default.asExecutor() else ContextCompat.getMainExecutor(context)
+              analyzer.setAnalyzer(executor, barcode)
+            }`,
+      ],
+      [
+        '  private fun releaseBarcodeAnalyzer() {\n    imageAnalysisUseCase?.clearAnalyzer()',
+        `  private fun releaseBarcodeAnalyzer() {
+    glassFrameGeneration++
+    glassHandler.removeCallbacks(previewFallback)
+    if (getTag(${cameraFrameTag}) != null) publishGlassFrame(null)
+    imageAnalysisUseCase?.clearAnalyzer()`,
+      ],
+    ],
+  ],
+  [
+    `${camera}/analyzers/BarcodeAnalyzer.kt`,
+    [
+      [
+        '  override fun analyze(imageProxy: ImageProxy) {\n',
+        `  internal var glassFrames: GlassCameraFrames? = null
+
+  override fun analyze(imageProxy: ImageProxy) {
+    glassFrames?.offer(imageProxy)
+`,
+      ],
+      [
+        '      val image = InputImage.fromMediaImage(mediaImage, rotationDegrees)\n',
+        `      val task = try {
+        barcodeScanner.process(InputImage.fromMediaImage(mediaImage, rotationDegrees))
+      } catch (error: RuntimeException) {
+        Log.d("SCANNER", "Barcode scanning failed", error)
+        imageProxy.close()
+        return
+      }
+`,
+      ],
+      ['      barcodeScanner.process(image)\n', '      task\n'],
     ],
   ],
 ]
@@ -595,7 +773,17 @@ function planPatch([path, edits]) {
 }
 
 const plan = patches.map(planPatch)
+const frameHelper = new URL(`../node_modules/${camera}/analyzers/GlassCameraFrames.kt`, import.meta.url)
+const frameContent = readFileSync(new URL('./GlassCameraFrames.kt', import.meta.url), 'utf8')
+let installedHelper
+try {
+  installedHelper = readFileSync(frameHelper, 'utf8')
+} catch (error) {
+  if (error.code !== 'ENOENT') throw error
+}
 for (const { path, file, changed, content } of plan) {
   if (changed) writeFileSync(file, content)
   console.log(`[native-glass] ${changed ? 'patched' : 'already patched'} ${path.split('/').at(-1)}`)
 }
+if (installedHelper !== frameContent) writeFileSync(frameHelper, frameContent)
+console.log(`[native-glass] ${installedHelper === frameContent ? 'already patched' : 'installed'} GlassCameraFrames.kt`)
