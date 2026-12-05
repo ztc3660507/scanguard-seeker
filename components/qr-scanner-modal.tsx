@@ -5,7 +5,6 @@ import Ionicons from '@expo/vector-icons/Ionicons'
 import { AndroidGlassView, GlassBackdropSource } from 'expo-android-glass-view'
 import { CameraView, useCameraPermissions } from 'expo-camera'
 import * as Haptics from 'expo-haptics'
-import { LinearGradient } from 'expo-linear-gradient'
 import { NavigationBar } from 'expo-navigation-bar'
 import { StatusBar } from 'expo-status-bar'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
@@ -35,9 +34,9 @@ const cornerSize = 32
 const darkGlass = {
   glassEffectStyle: 'clear',
   theme: 'dark',
-  tintColor: 'rgba(16,24,38,0.16)',
-  fallbackColor: 'rgba(16,24,38,0.82)',
-  blurRadius: 2.5,
+  tintColor: 'rgba(10,16,28,0.10)',
+  fallbackColor: 'rgba(16,24,38,0.28)',
+  blurRadius: 2.0,
   refraction: true,
 } as const
 
@@ -131,34 +130,19 @@ function QrScannerContent({ onClose, onMintScanned }: QrScannerModalProps) {
 
       <GlassBackdropSource name={backdropSource} style={StyleSheet.absoluteFill}>
         {canScan ? (
-          <>
-            <CameraView
-              style={StyleSheet.absoluteFill}
-              facing="back"
-              enableTorch={torchOn}
-              barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-              onBarcodeScanned={handleBarcode}
-              onCameraReady={() => setCameraReady(true)}
-              onMountError={() => {
-                setCameraReady(false)
-                setTorchOn(false)
-                setErrorText('Camera unavailable. Close and reopen the scanner to try again.')
-              }}
-            />
-            <LinearGradient
-              colors={[
-                'rgba(4,8,16,0.86)',
-                'rgba(9,16,29,0.66)',
-                'rgba(5,9,16,0.03)',
-                'rgba(5,9,16,0.03)',
-                'rgba(8,14,25,0.70)',
-                'rgba(4,8,16,0.89)',
-              ]}
-              locations={[0, 0.23, 0.41, 0.6, 0.82, 1]}
-              pointerEvents="none"
-              style={StyleSheet.absoluteFill}
-            />
-          </>
+          <CameraView
+            style={StyleSheet.absoluteFill}
+            facing="back"
+            enableTorch={torchOn}
+            barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+            onBarcodeScanned={handleBarcode}
+            onCameraReady={() => setCameraReady(true)}
+            onMountError={() => {
+              setCameraReady(false)
+              setTorchOn(false)
+              setErrorText('Camera unavailable. Close and reopen the scanner to try again.')
+            }}
+          />
         ) : (
           <View pointerEvents="none" style={styles.ambient} />
         )}
@@ -200,11 +184,9 @@ function QrScannerContent({ onClose, onMintScanned }: QrScannerModalProps) {
             style={[styles.reticle, { left: reticleLeft, top: reticleTop, width: reticleSize, height: reticleSize }]}
           />
           {reticleCorners.map(({ id, right, bottom: lower, stroke }) => (
-            <AndroidGlassView
+            <View
               key={id}
-              {...hudGlass}
               pointerEvents="none"
-              cornerRadius={12}
               style={[
                 styles.cornerGlass,
                 {
@@ -214,7 +196,7 @@ function QrScannerContent({ onClose, onMintScanned }: QrScannerModalProps) {
               ]}
             >
               <View style={[styles.corner, stroke]} />
-            </AndroidGlassView>
+            </View>
           ))}
           {cameraReady ? (
             <Animated.View
@@ -315,8 +297,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 7,
   },
-  title: { color: '#FFFFFF', fontSize: 18, fontWeight: '800', letterSpacing: -0.25 },
-  subtitle: { color: '#F0F6FB', fontSize: 12, lineHeight: 16 },
+  title: {
+    color: '#FFFFFF',
+    fontSize: 18,
+    fontWeight: '800',
+    letterSpacing: -0.25,
+    textShadowColor: 'rgba(0,0,0,0.45)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
+  },
+  subtitle: {
+    color: '#F0F6FB',
+    fontSize: 12,
+    lineHeight: 16,
+    textShadowColor: 'rgba(0,0,0,0.42)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
+  },
   close: { position: 'absolute', width: closeSize, height: closeSize, alignItems: 'center', justifyContent: 'center' },
   permissionCard: {
     alignSelf: 'center',
@@ -370,7 +367,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 8,
   },
-  hint: { flexShrink: 1, color: '#FFFFFF', fontSize: 13, fontWeight: '600', lineHeight: 18 },
+  hint: {
+    flexShrink: 1,
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 18,
+    textShadowColor: 'rgba(0,0,0,0.45)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
+  },
   error: { color: amberLight },
 })
 

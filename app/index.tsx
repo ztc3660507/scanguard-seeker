@@ -112,10 +112,10 @@ const screenGlass = {
   backdropSource: 'screen',
   theme: 'light',
   glassEffectStyle: 'clear',
-  tintColor: 'rgba(255,255,255,0.19)',
-  blurRadius: 2.8,
+  tintColor: 'rgba(255,255,255,0.06)',
+  blurRadius: 2.0,
   refraction: true,
-  fallbackColor: 'rgba(247,251,255,0.88)',
+  fallbackColor: 'rgba(255,255,255,0.42)',
 } as const
 const tabEntrance = FadeInDown.withInitialValues({ opacity: 0.7, transform: [{ translateY: 8 }] })
   .springify()
@@ -771,18 +771,6 @@ export default function HomeScreen() {
             </Animated.View>
           </View>
         </ScrollView>
-        <LinearGradient
-          pointerEvents="none"
-          colors={['rgba(228,243,255,0.87)', 'rgba(236,248,255,0.74)', 'rgba(236,248,255,0)']}
-          locations={[0, 0.76, 1]}
-          style={[styles.topVeil, { height: insets.top + 82 }]}
-        />
-        <LinearGradient
-          pointerEvents="none"
-          colors={['rgba(231,241,255,0)', 'rgba(231,241,255,0.74)', 'rgba(235,238,255,0.87)']}
-          locations={[0, 0.39, 1]}
-          style={[styles.bottomVeil, { height: Math.max(insets.bottom, 10) + 106 }]}
-        />
       </GlassBackdropSource>
 
       <AndroidGlassView
@@ -880,7 +868,6 @@ export default function HomeScreen() {
         </AndroidGlassTabs>
         <AndroidGlassView
           {...screenGlass}
-          tintColor="rgba(255,255,255,0.22)"
           cornerRadius={999}
           interactive
           accessible
@@ -1046,8 +1033,6 @@ const styles = StyleSheet.create({
       'radial-gradient(ellipse 69% 36% at 93% 96%, rgba(194,185,252,0.61), transparent)',
     ].join(', '),
   },
-  topVeil: { position: 'absolute', top: 0, left: 0, right: 0 },
-  bottomVeil: { position: 'absolute', bottom: 0, left: 0, right: 0 },
   content: { width: '100%', maxWidth: 620, alignSelf: 'center', gap: sectionGap },
   pageHeading: { gap: 6 },
   pageTitle: { color: colors.ink, fontSize: 32, fontWeight: '800', letterSpacing: -0.8 },

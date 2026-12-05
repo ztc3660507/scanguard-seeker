@@ -58,25 +58,26 @@ jobs:
 
       - name: Rename signed APK
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.2.0.apk
-          ls -lh scanguard-seeker-v1.2.0.apk
+          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.3.0.apk
+          ls -lh scanguard-seeker-v1.3.0.apk
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: scanguard-seeker-v1.2.0-apk
-          path: scanguard-seeker-v1.2.0.apk
+          name: scanguard-seeker-v1.3.0-apk
+          path: scanguard-seeker-v1.3.0.apk
 
-      - name: Publish APK to GitHub Release (v1.2.0)
+      - name: Publish APK to GitHub Release (v1.3.0)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.2.0
-          name: ScanGuard Mobile v1.2.0 (Flagship Crystal Liquid Glass + Live Camera AGSL APK)
+          tag_name: v1.3.0
+          name: ScanGuard Mobile v1.3.0 (True Crystal Transparent Liquid Glass + Live Camera AGSL APK)
           body: |
             Installable native Android APK for **ScanGuard** (Long Tail: Seeker Mobile Apps with CoinGecko Data).
             - Built from official `npx solana-mobile@latest create` (`expo-web3js-minimal`)
-            - Flagship iOS 26 / Apple Store Light Liquid Glass: crystal-clear AGSL refraction (`clear` style), compact 240dp 3-tab Dock + detached 60dp Quick-Scan QR Orb, elastic stretch & spring-back on dock/buttons/segmented control, native strong cross-icon haptics, and real-time 60fps live-camera AGSL Liquid Glass HUD with torch toggle
-            - Real Camera QR Scanner + Native Android Push Alerts + Solana Mobile Wallet Adapter (Devnet & Mainnet)
+            - True transparent real-time AGSL Liquid Glass on both main scroll screen (OnScrollChangedListener live refresh, zero opaque veils) and live 60fps camera scanner (TextureView + per-frame captureNode refresh, zero black scrim)
+            - Artifact-free fast-scrubbing Liquid Glass droplet (iOS 26 chromatic dispersion + full-screen seamless backdrop sampling outside bar bounds)
+            - Compact 240dp 3-tab Dock + detached 60dp Quick-Scan QR Orb, elastic stretch & spring-back, and native strong cross-icon haptics
             - Zero API keys bundled in APK (routes CoinGecko Analyst calls through server-side proxy)
             - Data by CoinGecko API
-          files: scanguard-seeker-v1.2.0.apk
+          files: scanguard-seeker-v1.3.0.apk

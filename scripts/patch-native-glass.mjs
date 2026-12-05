@@ -222,7 +222,25 @@ const patches = [
         '  private fun select(index: Int) {\n    val target',
         '  private fun select(index: Int) {\n    vibrateTactile(26L, 255)\n    val target',
       ],
-      ['(stretch * 0.75f).coerceIn(-0.2f, 0.2f)', '(stretch * 0.95f).coerceIn(-0.28f, 0.28f)'],
+      ['  private val clipPath = Path()', '  private val clipPath = Path()\n  private val barClipPath = Path()'],
+      ['(stretch * 0.75f).coerceIn(-0.2f, 0.2f)', '(stretch * 0.6f).coerceIn(-0.16f, 0.16f)'],
+      [
+        `        { c ->
+          drawProcessedBackdrop(c)
+          drawAccentCopy(c, cx, cy, progress)
+        }`,
+        `        { c ->
+          sourceBackdrop.draw(c)
+          val barSave = c.save()
+          barClipPath.reset()
+          val barRadius = height / 2f
+          barClipPath.addRoundRect(0f, 0f, width.toFloat(), height.toFloat(), barRadius, barRadius, Path.Direction.CW)
+          c.clipPath(barClipPath)
+          drawProcessedBackdrop(c)
+          c.restoreToCount(barSave)
+          drawAccentCopy(c, cx, cy, progress)
+        }`,
+      ],
       [
         `  override fun onDetachedFromWindow() {
     loop.stop()
@@ -320,6 +338,54 @@ import android.view.HapticFeedbackConstants
       ['tanh(0.05f * ox / maxOffset)', 'tanh(0.075f * ox / maxOffset)'],
       ['tanh(0.05f * oy / maxOffset)', 'tanh(0.075f * oy / maxOffset)'],
       ['val maxDragScale = 4f * density / h', 'val maxDragScale = 5.8f * density / h'],
+      [
+        `    // iOS draws a soft shadow under regular glass.
+    elevation = if (labEffect == null && glassEffectStyle == GlassEffectStyle.REGULAR) 6f * density else 0f
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      outlineAmbientShadowColor = 0x33000000
+      outlineSpotShadowColor = 0x33000000
+    }`,
+        `    // iOS draws a soft shadow under floating glass capsules (regular and clear).
+    elevation = if (labEffect == null) (if (glassEffectStyle == GlassEffectStyle.REGULAR) 6f else 4f) * density else 0f
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      val shadow = if (glassEffectStyle == GlassEffectStyle.REGULAR) 0x33000000 else 0x22000000
+      outlineAmbientShadowColor = shadow
+      outlineSpotShadowColor = shadow
+    }`,
+      ],
+      [
+        `"dispersion" to 0.0003f, "bendSplit" to 0.15f, "edgeHighlight" to 1.5f,
+      "rimStrength" to 0.05f, "fresnelAmount" to 0.2f, "gain" to 1.03f, "lift" to 0.076f,
+      "maskSharpness" to 100f, "ringWidth" to 0.016f, "ringStrength" to 0.14f,`,
+        `"dispersion" to 0.0003f, "bendSplit" to 0.15f, "edgeHighlight" to 1.75f,
+      "rimStrength" to 0.06f, "fresnelAmount" to 0.24f, "gain" to 1.03f, "lift" to 0.05f,
+      "maskSharpness" to 100f, "ringWidth" to 0.018f, "ringStrength" to 0.22f,`,
+      ],
+    ],
+  ],
+  [
+    `${glass}/GlassThumb.kt`,
+    [
+      [
+        '        uniforms = mapOf("opacity" to progress.coerceIn(0f, 1f)),',
+        `        uniforms = mapOf(
+          "opacity" to progress.coerceIn(0f, 1f),
+          "lensRefraction" to 0.20f,
+          "lensMirror" to 0.65f,
+          "lensCurve" to 0.5f,
+          "lensXRatio" to 0.35f,
+          "dispersion" to 0.0003f,
+          "bendSplit" to 0.15f,
+          "edgeHighlight" to 1.5f,
+          "rimStrength" to 0.05f,
+          "fresnelAmount" to 0.20f,
+          "gain" to 1.03f,
+          "lift" to 0.06f,
+          "maskSharpness" to 100f,
+          "ringWidth" to 0.018f,
+          "ringStrength" to 0.18f,
+        ),`,
+      ],
     ],
   ],
   [
@@ -350,9 +416,18 @@ import android.view.HapticFeedbackConstants
     override fun doFrame(frameTimeNanos: Long) {
       if (!liveRefreshRunning) return
       val name = sourceName ?: return
+      invalidate()
       GlassSources.sourceRedrawn(name)
       if (liveRefreshRunning && sourceName == name) Choreographer.getInstance().postFrameCallback(this)
     }
+  }
+
+  private val scrollListener = ViewTreeObserver.OnScrollChangedListener {
+    sourceName?.let { GlassSources.sourceRedrawn(it) }
+  }
+
+  init {
+    setWillNotDraw(false)
   }
 
   private fun startLiveRefresh() {
@@ -375,11 +450,14 @@ import android.view.HapticFeedbackConstants
   override fun onDetachedFromWindow() {
     sourceName?.let { GlassSources.unregister(it, this) }`,
         `    sourceName?.let { GlassSources.register(it, this) }
+    viewTreeObserver.addOnScrollChangedListener(scrollListener)
     startLiveRefresh()
+    postDelayed({ if (isAttachedToWindow) invalidate() }, 220L)
   }
 
   override fun onDetachedFromWindow() {
     stopLiveRefresh()
+    viewTreeObserver.removeOnScrollChangedListener(scrollListener)
     sourceName?.let { GlassSources.unregister(it, this) }`,
       ],
     ],
