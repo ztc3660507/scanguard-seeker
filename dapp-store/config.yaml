@@ -5,7 +5,7 @@ publisher:
 
 app:
   name: ScanGuard
-  address: ""
+  address: ''
   android_package: com.scanguard.seeker
   urls:
     license_url: https://github.com/ztc3660507/scanguard-seeker/blob/main/LICENSE
@@ -17,7 +17,7 @@ app:
       uri: ../assets/images/icon.png
 
 release:
-  address: ""
+  address: ''
   catalog:
     en-US:
       name: ScanGuard — Scan Before You Buy

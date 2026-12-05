@@ -12,6 +12,7 @@
     "ios": "expo run:ios",
     "lint": "expo lint --fix",
     "lint:check": "expo lint",
+    "postinstall": "node scripts/patch-native-glass.mjs",
     "start": "expo start",
     "web": "expo start --web"
   },

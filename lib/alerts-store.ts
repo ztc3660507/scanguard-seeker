@@ -67,9 +67,7 @@ export async function saveAlerts(alerts: TokenAlertRule[]): Promise<void> {
   await AsyncStorage.setItem(ALERTS_KEY, JSON.stringify(alerts))
 }
 
-export async function addAlertRule(
-  rule: Omit<TokenAlertRule, 'id' | 'createdAt'>
-): Promise<TokenAlertRule[]> {
+export async function addAlertRule(rule: Omit<TokenAlertRule, 'id' | 'createdAt'>): Promise<TokenAlertRule[]> {
   const current = await loadAlerts()
   const next: TokenAlertRule[] = [
     {

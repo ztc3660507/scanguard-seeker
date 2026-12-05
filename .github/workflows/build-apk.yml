@@ -58,25 +58,25 @@ jobs:
 
       - name: Rename signed APK
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.1.0.apk
-          ls -lh scanguard-seeker-v1.1.0.apk
+          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.2.0.apk
+          ls -lh scanguard-seeker-v1.2.0.apk
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: scanguard-seeker-v1.1.0-apk
-          path: scanguard-seeker-v1.1.0.apk
+          name: scanguard-seeker-v1.2.0-apk
+          path: scanguard-seeker-v1.2.0.apk
 
-      - name: Publish APK to GitHub Release (v1.1.0)
+      - name: Publish APK to GitHub Release (v1.2.0)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0
-          name: ScanGuard Mobile v1.1.0 (Apple Store Light + Liquid Glass APK)
+          tag_name: v1.2.0
+          name: ScanGuard Mobile v1.2.0 (Flagship Crystal Liquid Glass + Live Camera AGSL APK)
           body: |
             Installable native Android APK for **ScanGuard** (Long Tail: Seeker Mobile Apps with CoinGecko Data).
             - Built from official `npx solana-mobile@latest create` (`expo-web3js-minimal`)
-            - iOS 26 / Apple Store Light redesign with true Android AGSL Liquid Glass (`expo-android-glass-view`), draggable morphing droplet tab bar, and full edge-to-edge transparent gesture bar
+            - Flagship iOS 26 / Apple Store Light Liquid Glass: crystal-clear AGSL refraction (`clear` style), compact 240dp 3-tab Dock + detached 60dp Quick-Scan QR Orb, elastic stretch & spring-back on dock/buttons/segmented control, native strong cross-icon haptics, and real-time 60fps live-camera AGSL Liquid Glass HUD with torch toggle
             - Real Camera QR Scanner + Native Android Push Alerts + Solana Mobile Wallet Adapter (Devnet & Mainnet)
             - Zero API keys bundled in APK (routes CoinGecko Analyst calls through server-side proxy)
             - Data by CoinGecko API
-          files: scanguard-seeker-v1.1.0.apk
+          files: scanguard-seeker-v1.2.0.apk

@@ -1,7 +1,7 @@
 # ScanGuard — Native Solana Mobile "Scan Before You Buy" Companion
 
 > **Built for Long Tail: Seeker Mobile Apps with CoinGecko Data**  
-> *Scaffolded from the official `npx solana-mobile@latest create` (`expo-web3js-minimal`) template with Mobile Wallet Adapter wired end-to-end. Live market & on-chain pool data powered by [CoinGecko API](https://www.coingecko.com/en/api) via a zero-key server-side proxy.*
+> _Scaffolded from the official `npx solana-mobile@latest create` (`expo-web3js-minimal`) template with Mobile Wallet Adapter wired end-to-end. Live market & on-chain pool data powered by [CoinGecko API](https://www.coingecko.com/en/api) via a zero-key server-side proxy._
 
 Point your phone camera at any Solana token QR code, DexScreener/Solscan link, or Solana Pay QR—and in 3 seconds **ScanGuard** delivers a plain-English **Safe / Caution / Danger** verdict with live liquidity depth, pool age, Top-10 whale concentration, 300-trade sell pressure, and raw 82-byte Solana Mainnet Mint & Freeze authority checks. Arm native Android push notifications for price alerts, check Seeker Genesis Token (SGT) ownership, and stamp a **0-SOL SPL Memo safety receipt** on-chain via **Solana Mobile Wallet Adapter (MWA)**.
 
@@ -10,7 +10,7 @@ Point your phone camera at any Solana token QR code, DexScreener/Solscan link, o
 ## Installable Release APK
 
 - **Latest Signed Android APK (GitHub Release)**: [Download `scanguard-seeker-v1.0.0.apk`](https://github.com/ztc3660507/scanguard-seeker/releases/latest)
-- **Zero-Key Backend Proxy**: `https://scanguard-seeker-api.netlify.app` *(source in [`backend/`](backend/) — `COINGECKO_API_KEY` is never bundled inside the APK)*
+- **Zero-Key Backend Proxy**: `https://scanguard-seeker-api.netlify.app` _(source in [`backend/`](backend/) — `COINGECKO_API_KEY` is never bundled inside the APK)_
 - **Solana dApp Store Ready**: Publishing manifest pre-configured in [`dapp-store/config.yaml`](dapp-store/config.yaml).
 
 ---
@@ -27,13 +27,13 @@ Point your phone camera at any Solana token QR code, DexScreener/Solscan link, o
 
 All CoinGecko Analyst requests run strictly server-side inside [`backend/netlify/functions/`](backend/netlify/functions/) with 60–90s TTL caching—**zero API keys are ever shipped in the APK or committed to git**:
 
-| CoinGecko API Endpoint (Server-Side Proxy) | Role in ScanGuard |
-| --- | --- |
-| `GET /onchain/networks/solana/tokens/{mint}?include=top_pools` | Live Solana DEX price, total liquidity reserves, 24h volume, top pool address, and pool creation age |
-| `GET /onchain/networks/solana/tokens/{mint}/info` | Token metadata, logo, and GeckoTerminal security score (`gt_score`) |
-| `GET /onchain/networks/solana/tokens/{mint}/top_holders` | Exact Top-10 whale holder concentration (%) for rug-risk scoring |
-| `GET /onchain/networks/solana/pools/{pool}/trades` | Scans up to 300 live recent DEX swaps to measure real-time sell pressure (%) |
-| `GET /onchain/networks/solana/trending_pools?include=base_token` & `/tokens/multi/{mints}` | Powers the live Trending Solana Pools feed and instant quick-scan presets |
+| CoinGecko API Endpoint (Server-Side Proxy)                                                 | Role in ScanGuard                                                                                    |
+| ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `GET /onchain/networks/solana/tokens/{mint}?include=top_pools`                             | Live Solana DEX price, total liquidity reserves, 24h volume, top pool address, and pool creation age |
+| `GET /onchain/networks/solana/tokens/{mint}/info`                                          | Token metadata, logo, and GeckoTerminal security score (`gt_score`)                                  |
+| `GET /onchain/networks/solana/tokens/{mint}/top_holders`                                   | Exact Top-10 whale holder concentration (%) for rug-risk scoring                                     |
+| `GET /onchain/networks/solana/pools/{pool}/trades`                                         | Scans up to 300 live recent DEX swaps to measure real-time sell pressure (%)                         |
+| `GET /onchain/networks/solana/trending_pools?include=base_token` & `/tokens/multi/{mints}` | Powers the live Trending Solana Pools feed and instant quick-scan presets                            |
 
 **Data Attribution**: Explicit **"Data by CoinGecko API"** attribution appears in the native app header, every Safety Report card, Android push alert text, on-chain SPL Memo payload, and the backend status page.
 
@@ -53,7 +53,7 @@ All CoinGecko Analyst requests run strictly server-side inside [`backend/netlify
 # 1. Clone and install
 git clone https://github.com/ztc3660507/scanguard-seeker.git
 cd scanguard-seeker
-npm install
+npm install --legacy-peer-deps
 
 # 2. Configure environment (copy .env.example -> .env; NEVER put COINGECKO_API_KEY in the mobile .env!)
 cp .env.example .env
@@ -67,7 +67,10 @@ npx expo prebuild --platform android
 npx expo run:android
 ```
 
+The install runs the native glass patch automatically. Rebuild the Android app after installing; Expo Go and a JavaScript reload do not pick up Kotlin changes.
+
 ### Deploying Your Own Zero-Key Proxy (`backend/`)
+
 Deploy `backend/` on Netlify (`Base directory: backend`, `Publish directory: public`, `Functions directory: netlify/functions`) and add `COINGECKO_API_KEY` solely in **Netlify Environment Variables** (see `backend/.env.example`).
 
 ---
