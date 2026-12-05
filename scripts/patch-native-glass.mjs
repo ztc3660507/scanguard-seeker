@@ -392,8 +392,21 @@ import android.view.HapticFeedbackConstants
     `${glass}/GlassBackdropSource.kt`,
     [
       [
-        'import android.os.Build\nimport android.view.View\n',
-        'import android.os.Build\nimport android.view.Choreographer\nimport android.view.View\n',
+        'import android.graphics.Canvas\nimport android.graphics.Matrix\nimport android.graphics.RenderNode\nimport android.os.Build\nimport android.view.View\nimport android.view.ViewTreeObserver\n',
+        `import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.RenderNode
+import android.os.Build
+import android.os.SystemClock
+import android.view.Choreographer
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import java.lang.reflect.Method
+`,
       ],
       [
         `      if (field == value) return
@@ -412,12 +425,62 @@ import android.view.HapticFeedbackConstants
     }
 
   private var liveRefreshRunning = false
+  private var cameraSmallBitmap: Bitmap? = null
+  private var cameraSmallCanvas: Canvas? = null
+  private var lastCameraCaptureMs = 0L
+  private var cachedPreviewView: WeakReference<View>? = null
+  private var cachedGetBitmap: Method? = null
+  private val cameraPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+  private val cameraDst = RectF()
+
+  private fun findPreviewView(root: View): View? {
+    if (root.javaClass.name == "androidx.camera.view.PreviewView") return root
+    if (root is ViewGroup) {
+      for (i in 0 until root.childCount) {
+        findPreviewView(root.getChildAt(i))?.let { return it }
+      }
+    }
+    return null
+  }
+
+  private fun refreshCameraBitmap(): Boolean {
+    val now = SystemClock.uptimeMillis()
+    if (now - lastCameraCaptureMs < 48L) return cameraSmallBitmap != null
+    val pv = cachedPreviewView?.get()?.takeIf { it.isAttachedToWindow } ?: findPreviewView(this)?.also {
+      cachedPreviewView = WeakReference(it)
+      cachedGetBitmap = try { it.javaClass.getMethod("getBitmap") } catch (_: Throwable) { null }
+    } ?: return false
+    val method = cachedGetBitmap ?: return false
+    val raw = try { method.invoke(pv) as? Bitmap } catch (_: Throwable) { null } ?: return cameraSmallBitmap != null
+    lastCameraCaptureMs = now
+    try {
+      val tw = (width / 4).coerceIn(96, 320)
+      val th = (height / 4).coerceIn(96, 640)
+      var small = cameraSmallBitmap
+      if (small == null || small.width != tw || small.height != th) {
+        small = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
+        cameraSmallBitmap = small
+        cameraSmallCanvas = Canvas(small)
+      }
+      cameraDst.set(0f, 0f, tw.toFloat(), th.toFloat())
+      cameraSmallCanvas?.drawBitmap(raw, null, cameraDst, cameraPaint)
+    } finally {
+      if (!raw.isRecycled) raw.recycle()
+    }
+    return true
+  }
+
   private val liveFrame = object : Choreographer.FrameCallback {
     override fun doFrame(frameTimeNanos: Long) {
       if (!liveRefreshRunning) return
       val name = sourceName ?: return
-      invalidate()
-      GlassSources.sourceRedrawn(name)
+      if (name == "camera" && width > 0 && height > 0) {
+        val prev = lastCameraCaptureMs
+        refreshCameraBitmap()
+        if (lastCameraCaptureMs != prev) invalidate()
+      } else {
+        invalidate()
+      }
       if (liveRefreshRunning && sourceName == name) Choreographer.getInstance().postFrameCallback(this)
     }
   }
@@ -458,7 +521,35 @@ import android.view.HapticFeedbackConstants
   override fun onDetachedFromWindow() {
     stopLiveRefresh()
     viewTreeObserver.removeOnScrollChangedListener(scrollListener)
+    cameraSmallBitmap = null
+    cameraSmallCanvas = null
+    cachedPreviewView = null
+    cachedGetBitmap = null
     sourceName?.let { GlassSources.unregister(it, this) }`,
+      ],
+      [
+        `    try {
+      background?.draw(recording)
+      val time = drawingTime
+      for (i in 0 until childCount) {
+        val child = getChildAt(i)
+        if (child.visibility == VISIBLE) drawChild(recording, child, time)
+      }
+    } finally {`,
+        `    try {
+      val camBmp = if (sourceName == "camera") cameraSmallBitmap?.takeIf { !it.isRecycled } else null
+      if (camBmp != null) {
+        cameraDst.set(0f, 0f, width.toFloat(), height.toFloat())
+        recording.drawBitmap(camBmp, null, cameraDst, cameraPaint)
+      } else {
+        background?.draw(recording)
+        val time = drawingTime
+        for (i in 0 until childCount) {
+          val child = getChildAt(i)
+          if (child.visibility == VISIBLE) drawChild(recording, child, time)
+        }
+      }
+    } finally {`,
       ],
     ],
   ],

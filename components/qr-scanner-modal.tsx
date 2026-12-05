@@ -34,9 +34,9 @@ const cornerSize = 32
 const darkGlass = {
   glassEffectStyle: 'clear',
   theme: 'dark',
-  tintColor: 'rgba(10,16,28,0.10)',
-  fallbackColor: 'rgba(16,24,38,0.28)',
-  blurRadius: 2.0,
+  tintColor: 'rgba(255,255,255,0.08)',
+  fallbackColor: 'rgba(18,28,44,0.28)',
+  blurRadius: 2.2,
   refraction: true,
 } as const
 
