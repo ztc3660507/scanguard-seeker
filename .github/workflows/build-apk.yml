@@ -58,26 +58,26 @@ jobs:
 
       - name: Rename signed APK
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.5.0.apk
-          ls -lh scanguard-seeker-v1.5.0.apk
+          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.5.1.apk
+          ls -lh scanguard-seeker-v1.5.1.apk
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: scanguard-seeker-v1.5.0-apk
-          path: scanguard-seeker-v1.5.0.apk
+          name: scanguard-seeker-v1.5.1-apk
+          path: scanguard-seeker-v1.5.1.apk
 
-      - name: Publish APK to GitHub Release (v1.5.0)
+      - name: Publish APK to GitHub Release (v1.5.1)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.5.0
-          name: ScanGuard Mobile v1.5.0 (Camera ImageAnalysis Live Liquid Glass + 5-Language Switcher APK)
+          tag_name: v1.5.1
+          name: ScanGuard Mobile v1.5.1 (Live Camera AGSL Refraction Activated + 5-Language Switcher APK)
           body: |
             Installable native Android APK for **ScanGuard** (Long Tail: Seeker Mobile Apps with CoinGecko Data).
             - Built from official `npx solana-mobile@latest create` (`expo-web3js-minimal`)
-            - Real-time live camera AGSL Liquid Glass via CameraX ImageAnalysis YUV->RGB RenderNode pipeline + in-Activity full-screen overlay
+            - Real-time live camera AGSL Liquid Glass via CameraX ImageAnalysis YUV->RGB RenderNode pipeline (fixed React Native Android testID keyed-tag gate so live camera frames publish immediately on Android 13+)
             - Artifact-free native AndroidGlassTabs Liquid Glass for Bottom Dock, Wallet Network selector, and 5-language switcher (English, 简体中文, 日本語, 한국어, Español) with elastic stretch, spring-back, and cross-icon haptics
             - Real Camera QR Scanner + Native Android Push Alerts + Solana Mobile Wallet Adapter (Devnet & Mainnet)
             - Zero API keys bundled in APK (routes CoinGecko Analyst calls through server-side proxy)
             - Data by CoinGecko API
-          files: scanguard-seeker-v1.5.0.apk
+          files: scanguard-seeker-v1.5.1.apk

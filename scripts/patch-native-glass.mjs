@@ -3,7 +3,6 @@ import { readFileSync, writeFileSync } from 'node:fs'
 const glass = 'expo-android-glass-view/android/src/main/java/expo/modules/androidglassview'
 const camera = 'expo-camera/android/src/main/java/expo/modules/camera'
 const cameraFrameTag = '0x76CA0001'
-const cameraViewId = 'scanner-glass-camera'
 
 const patches = [
   [
@@ -557,7 +556,7 @@ import android.view.ViewTreeObserver
       [
         '  private var previewView = PreviewView(context).apply {\n    elevation = 0f\n  }',
         `  private val wantsGlassCamera: Boolean
-    get() = tag == "${cameraViewId}" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
   private var useGlassCamera = false
   private val glassHandler = Handler(Looper.getMainLooper())
   @Volatile private var glassFrameSize: Size? = null
@@ -623,19 +622,6 @@ import android.view.ViewTreeObserver
     if (useGlassCamera) publishGlassFrame(null)
     super.onDetachedFromWindow()
   }`,
-      ],
-      [
-        '  override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {\n',
-        `  override fun setTag(tag: Any?) {
-    val previous = this.tag
-    super.setTag(tag)
-    if (previous != tag && (tag == "${cameraViewId}" || previous == "${cameraViewId}")) {
-      shouldCreateCamera = true
-    }
-  }
-
-  override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-`,
       ],
       [
         '      previewView.layout(0, 0, width, height)\n',
