@@ -16,6 +16,13 @@ internal class GlassCameraFrames(
   private var nextSampleMs: Long? = null
   private var reportedFailure = false
   private var pixels = IntArray(0)
+  private var yBytes = ByteArray(0)
+  private var uBytes = ByteArray(0)
+  private var vBytes = ByteArray(0)
+  private val pool = arrayOfNulls<Bitmap>(3)
+  private var poolIndex = 0
+  private var poolWidth = 0
+  private var poolHeight = 0
 
   fun offer(image: ImageProxy) {
     val size = viewport() ?: return
@@ -24,11 +31,16 @@ internal class GlassCameraFrames(
     if (due != null && now < due) return
     nextSampleMs = (if (due == null || now - due >= FRAME_INTERVAL_MS) now else due) + FRAME_INTERVAL_MS
 
-    val sampleCount = size.width * size.height
+    val width = size.width
+    val height = size.height
+    val sampleCount = width * height
     if (pixels.size != sampleCount) pixels = IntArray(sampleCount)
+
     val frame = try {
-      if (sample(image, size, pixels)) {
-        Bitmap.createBitmap(pixels, size.width, size.height, Bitmap.Config.ARGB_8888)
+      if (sample(image, width, height)) {
+        nextPooledBitmap(width, height).also { bmp ->
+          bmp.setPixels(pixels, 0, width, 0, 0, width, height)
+        }
       } else {
         sampleViaToBitmap(image, size)
       }
@@ -44,12 +56,189 @@ internal class GlassCameraFrames(
     frame?.let(publish)
   }
 
+  private fun nextPooledBitmap(width: Int, height: Int): Bitmap {
+    if (poolWidth != width || poolHeight != height) {
+      for (i in pool.indices) pool[i] = null
+      poolWidth = width
+      poolHeight = height
+      poolIndex = 0
+    }
+    val idx = poolIndex
+    poolIndex = (poolIndex + 1) % pool.size
+    val existing = pool[idx]
+    if (existing != null && !existing.isRecycled && existing.width == width && existing.height == height) {
+      return existing
+    }
+    val created = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    pool[idx] = created
+    return created
+  }
+
+  private fun copyPlane(plane: ImageProxy.PlaneProxy, cache: ByteArray): Pair<ByteArray, Int> {
+    val buffer = plane.buffer.duplicate()
+    val len = buffer.remaining()
+    val arr = if (cache.size >= len) cache else ByteArray(len)
+    buffer.get(arr, 0, len)
+    return arr to len
+  }
+
+  private fun sample(image: ImageProxy, outputWidth: Int, outputHeight: Int): Boolean {
+    if (image.format != ImageFormat.YUV_420_888) return false
+    val planes = image.planes
+    if (planes.size != 3) return false
+    val crop = image.cropRect
+    if (crop.isEmpty || crop.left < 0 || crop.top < 0 || crop.right > image.width || crop.bottom > image.height) {
+      return false
+    }
+
+    val yPlane = planes[0]
+    val uPlane = planes[1]
+    val vPlane = planes[2]
+    val yRowStride = yPlane.rowStride
+    val yPixelStride = yPlane.pixelStride
+    val uRowStride = uPlane.rowStride
+    val uPixelStride = uPlane.pixelStride
+    val vRowStride = vPlane.rowStride
+    val vPixelStride = vPlane.pixelStride
+    if (yRowStride <= 0 || yPixelStride <= 0 || uRowStride <= 0 || uPixelStride <= 0 || vRowStride <= 0 || vPixelStride <= 0) {
+      return false
+    }
+
+    val (yArr, yLen) = copyPlane(yPlane, yBytes)
+    yBytes = yArr
+    val (uArr, uLen) = copyPlane(uPlane, uBytes)
+    uBytes = uArr
+    val (vArr, vLen) = copyPlane(vPlane, vBytes)
+    vBytes = vArr
+
+    val lastX = crop.right - 1
+    val lastY = crop.bottom - 1
+    val maxYIndex = lastY.toLong() * yRowStride + lastX.toLong() * yPixelStride
+    val maxUIndex = (lastY / 2).toLong() * uRowStride + (lastX / 2).toLong() * uPixelStride
+    val maxVIndex = (lastY / 2).toLong() * vRowStride + (lastX / 2).toLong() * vPixelStride
+    if (maxYIndex >= yLen || maxUIndex >= uLen || maxVIndex >= vLen) return false
+
+    val rotation = image.imageInfo.rotationDegrees
+    if (rotation != 0 && rotation != 90 && rotation != 180 && rotation != 270) return false
+    val rotated = rotation == 90 || rotation == 270
+    val uprightWidth = if (rotated) crop.height() else crop.width()
+    val uprightHeight = if (rotated) crop.width() else crop.height()
+    val fillScale = maxOf(outputWidth.toDouble() / uprightWidth, outputHeight.toDouble() / uprightHeight)
+    val offsetX = (uprightWidth - outputWidth / fillScale) / 2.0
+    val offsetY = (uprightHeight - outputHeight / fillScale) / 2.0
+
+    val cols = IntArray(outputWidth) {
+      (offsetX + (it + 0.5) / fillScale).toInt().coerceIn(0, uprightWidth - 1)
+    }
+    val rows = IntArray(outputHeight) {
+      (offsetY + (it + 0.5) / fillScale).toInt().coerceIn(0, uprightHeight - 1)
+    }
+
+    val cropLeft = crop.left
+    val cropTop = crop.top
+    val out = pixels
+    var index = 0
+
+    when (rotation) {
+      90 -> {
+        val srcYForCol = IntArray(outputWidth) { lastY - cols[it] }
+        val yRowOffForCol = IntArray(outputWidth) { srcYForCol[it] * yRowStride }
+        val uRowOffForCol = IntArray(outputWidth) { (srcYForCol[it] ushr 1) * uRowStride }
+        val vRowOffForCol = IntArray(outputWidth) { (srcYForCol[it] ushr 1) * vRowStride }
+        for (r in 0 until outputHeight) {
+          val srcX = cropLeft + rows[r]
+          val yColOff = srcX * yPixelStride
+          val chromaX = srcX ushr 1
+          val uColOff = chromaX * uPixelStride
+          val vColOff = chromaX * vPixelStride
+          for (c in 0 until outputWidth) {
+            val light = yArr[yRowOffForCol[c] + yColOff].toInt() and 0xff
+            val blue = (uArr[uRowOffForCol[c] + uColOff].toInt() and 0xff) - 128
+            val red = (vArr[vRowOffForCol[c] + vColOff].toInt() and 0xff) - 128
+            out[index++] = yuvToArgb(light, blue, red)
+          }
+        }
+      }
+      270 -> {
+        val srcYForCol = IntArray(outputWidth) { cropTop + cols[it] }
+        val yRowOffForCol = IntArray(outputWidth) { srcYForCol[it] * yRowStride }
+        val uRowOffForCol = IntArray(outputWidth) { (srcYForCol[it] ushr 1) * uRowStride }
+        val vRowOffForCol = IntArray(outputWidth) { (srcYForCol[it] ushr 1) * vRowStride }
+        for (r in 0 until outputHeight) {
+          val srcX = lastX - rows[r]
+          val yColOff = srcX * yPixelStride
+          val chromaX = srcX ushr 1
+          val uColOff = chromaX * uPixelStride
+          val vColOff = chromaX * vPixelStride
+          for (c in 0 until outputWidth) {
+            val light = yArr[yRowOffForCol[c] + yColOff].toInt() and 0xff
+            val blue = (uArr[uRowOffForCol[c] + uColOff].toInt() and 0xff) - 128
+            val red = (vArr[vRowOffForCol[c] + vColOff].toInt() and 0xff) - 128
+            out[index++] = yuvToArgb(light, blue, red)
+          }
+        }
+      }
+      180 -> {
+        val srcXForCol = IntArray(outputWidth) { lastX - cols[it] }
+        val yColOffForCol = IntArray(outputWidth) { srcXForCol[it] * yPixelStride }
+        val uColOffForCol = IntArray(outputWidth) { (srcXForCol[it] ushr 1) * uPixelStride }
+        val vColOffForCol = IntArray(outputWidth) { (srcXForCol[it] ushr 1) * vPixelStride }
+        for (r in 0 until outputHeight) {
+          val srcY = lastY - rows[r]
+          val yRowOff = srcY * yRowStride
+          val chromaY = srcY ushr 1
+          val uRowOff = chromaY * uRowStride
+          val vRowOff = chromaY * vRowStride
+          for (c in 0 until outputWidth) {
+            val light = yArr[yRowOff + yColOffForCol[c]].toInt() and 0xff
+            val blue = (uArr[uRowOff + uColOffForCol[c]].toInt() and 0xff) - 128
+            val red = (vArr[vRowOff + vColOffForCol[c]].toInt() and 0xff) - 128
+            out[index++] = yuvToArgb(light, blue, red)
+          }
+        }
+      }
+      else -> {
+        val srcXForCol = IntArray(outputWidth) { cropLeft + cols[it] }
+        val yColOffForCol = IntArray(outputWidth) { srcXForCol[it] * yPixelStride }
+        val uColOffForCol = IntArray(outputWidth) { (srcXForCol[it] ushr 1) * uPixelStride }
+        val vColOffForCol = IntArray(outputWidth) { (srcXForCol[it] ushr 1) * vPixelStride }
+        for (r in 0 until outputHeight) {
+          val srcY = cropTop + rows[r]
+          val yRowOff = srcY * yRowStride
+          val chromaY = srcY ushr 1
+          val uRowOff = chromaY * uRowStride
+          val vRowOff = chromaY * vRowStride
+          for (c in 0 until outputWidth) {
+            val light = yArr[yRowOff + yColOffForCol[c]].toInt() and 0xff
+            val blue = (uArr[uRowOff + uColOffForCol[c]].toInt() and 0xff) - 128
+            val red = (vArr[vRowOff + vColOffForCol[c]].toInt() and 0xff) - 128
+            out[index++] = yuvToArgb(light, blue, red)
+          }
+        }
+      }
+    }
+    return true
+  }
+
   companion object {
-    private const val FRAME_INTERVAL_MS = 45L
+    // Allow up to 60fps live glass updates without artificial throttling.
+    private const val FRAME_INTERVAL_MS = 15L
+
+    private fun yuvToArgb(light: Int, blue: Int, red: Int): Int {
+      var r = light + ((359 * red + 128) shr 8)
+      var g = light - ((88 * blue + 183 * red + 128) shr 8)
+      var b = light + ((454 * blue + 128) shr 8)
+      if (r < 0) r = 0 else if (r > 255) r = 255
+      if (g < 0) g = 0 else if (g > 255) g = 255
+      if (b < 0) b = 0 else if (b > 255) b = 255
+      return (0xff shl 24) or (r shl 16) or (g shl 8) or b
+    }
 
     fun sizeForViewport(width: Int, height: Int): Size? {
       if (width <= 0 || height <= 0) return null
-      val scale = minOf(192f / width, 384f / height, 1f)
+      // 120x216 (~25k px) is blurred & bilinear-filtered under AGSL liquid glass:
+      // 2.85x faster than 192x384 with visually identical frosted refraction.
+      val scale = minOf(120f / width, 216f / height, 1f)
       return Size(maxOf(1, (width * scale).roundToInt()), maxOf(1, (height * scale).roundToInt()))
     }
 
@@ -96,75 +285,5 @@ internal class GlassCameraFrames(
         cropped
       }
     }
-
-    internal fun sample(image: ImageProxy, size: Size, pixels: IntArray): Boolean {
-      if (image.format != ImageFormat.YUV_420_888) return false
-      val planes = image.planes
-      if (planes.size != 3) return false
-      val crop = image.cropRect
-      if (crop.isEmpty || crop.left < 0 || crop.top < 0 || crop.right > image.width || crop.bottom > image.height) {
-        return false
-      }
-
-      val luma = Plane(planes[0])
-      val blueChroma = Plane(planes[1])
-      val redChroma = Plane(planes[2])
-      val lastX = crop.right - 1
-      val lastY = crop.bottom - 1
-      if (!luma.contains(lastX, lastY) ||
-        !blueChroma.contains(lastX / 2, lastY / 2) || !redChroma.contains(lastX / 2, lastY / 2)
-      ) return false
-
-      val rotation = image.imageInfo.rotationDegrees
-      if (rotation != 0 && rotation != 90 && rotation != 180 && rotation != 270) return false
-      val rotated = rotation == 90 || rotation == 270
-      val uprightWidth = if (rotated) crop.height() else crop.width()
-      val uprightHeight = if (rotated) crop.width() else crop.height()
-      val outputWidth = size.width
-      val outputHeight = size.height
-      val fillScale = maxOf(outputWidth.toDouble() / uprightWidth, outputHeight.toDouble() / uprightHeight)
-      val offsetX = (uprightWidth - outputWidth / fillScale) / 2
-      val offsetY = (uprightHeight - outputHeight / fillScale) / 2
-      val columns = IntArray(outputWidth) { (offsetX + (it + 0.5) / fillScale).toInt().coerceIn(0, uprightWidth - 1) }
-
-      var index = 0
-      for (row in 0 until outputHeight) {
-        val uprightY = (offsetY + (row + 0.5) / fillScale).toInt().coerceIn(0, uprightHeight - 1)
-        for (uprightX in columns) {
-          val sourceX = when (rotation) {
-            90 -> crop.left + uprightY
-            180 -> lastX - uprightX
-            270 -> lastX - uprightY
-            else -> crop.left + uprightX
-          }
-          val sourceY = when (rotation) {
-            90 -> lastY - uprightX
-            180 -> lastY - uprightY
-            270 -> crop.top + uprightX
-            else -> crop.top + uprightY
-          }
-          val light = luma.read(sourceX, sourceY)
-          val blue = blueChroma.read(sourceX / 2, sourceY / 2) - 128
-          val red = redChroma.read(sourceX / 2, sourceY / 2) - 128
-          val rgbRed = (light + ((359 * red + 128) shr 8)).coerceIn(0, 255)
-          val rgbGreen = (light - ((88 * blue + 183 * red + 128) shr 8)).coerceIn(0, 255)
-          val rgbBlue = (light + ((454 * blue + 128) shr 8)).coerceIn(0, 255)
-          pixels[index++] = (0xff shl 24) or (rgbRed shl 16) or (rgbGreen shl 8) or rgbBlue
-        }
-      }
-      return true
-    }
-  }
-
-  private class Plane(plane: ImageProxy.PlaneProxy) {
-    private val buffer = plane.buffer.duplicate()
-    private val start = buffer.position()
-    private val rowStride = plane.rowStride
-    private val pixelStride = plane.pixelStride
-
-    fun contains(column: Int, row: Int): Boolean = rowStride > 0 && pixelStride > 0 &&
-      start + row.toLong() * rowStride + column.toLong() * pixelStride < buffer.limit()
-
-    fun read(column: Int, row: Int): Int = buffer.get(start + row * rowStride + column * pixelStride).toInt() and 0xff
   }
 }

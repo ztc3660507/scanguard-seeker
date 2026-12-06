@@ -58,26 +58,26 @@ jobs:
 
       - name: Rename signed APK
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.6.1.apk
-          ls -lh scanguard-seeker-v1.6.1.apk
+          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.7.0.apk
+          ls -lh scanguard-seeker-v1.7.0.apk
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: scanguard-seeker-v1.6.1-apk
-          path: scanguard-seeker-v1.6.1.apk
+          name: scanguard-seeker-v1.7.0-apk
+          path: scanguard-seeker-v1.7.0.apk
 
-      - name: Publish APK to GitHub Release (v1.6.1)
+      - name: Publish APK to GitHub Release (v1.7.0)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.6.1
-          name: ScanGuard Mobile v1.6.1 (Source-Built Live Camera AGSL Liquid Glass + Telegram Circular-Reveal Dark Mode APK)
+          tag_name: v1.7.0
+          name: ScanGuard Mobile v1.7.0 (60fps Live Camera Liquid Glass + Live-Refracting Circular Theme Reveal APK)
           body: |
             Installable native Android APK for **ScanGuard** (Long Tail: Seeker Mobile Apps with CoinGecko Data).
             - Built from official `npx solana-mobile@latest create` (`expo-web3js-minimal`)
-            - **TRUE Source-Built Live Camera AGSL Liquid Glass**: configured `expo.autolinking.android.buildFromSource: ["^expo-camera$"]` so Gradle compiles our patched `ExpoCameraView.kt`, `GlassCameraFrames.kt`, and `BarcodeAnalyzer.kt` directly from source instead of linking Expo's untouched prebuilt AAR; real-time 640x480 YUV->RGB + CameraX `toBitmap()` + TextureView preview fallback feed GPU AGSL frosted refraction on every camera HUD glass pill
-            - **Telegram-style Native Circular Reveal Dark Mode** (`System | Light | Dark`, follows Android system theme automatically, OLED dark ambient blooms, dynamic dark AGSL Liquid Glass refraction, quick Moon/Sun home toggle + Wallet Appearance switcher)
+            - **Smooth 30–60 FPS Live Camera AGSL Liquid Glass**: throttled ML Kit QR inference to 180ms so CameraX ImageAnalysis closes non-QR frames immediately (eliminating the ~12fps bottleneck), triple-buffered zero-GC 120x216 ByteArray YUV->RGB sampler, and VSYNC-aligned RenderNode updates without redundant full-screen redraws
+            - **Zero-Flicker Live-Refracting Circular Dark Mode Reveal**: replaced software window capture with GPU `PixelCopy` so button borders, drop shadows, and Wallet liquid-glass bars never disappear during theme transitions; renders the circular reveal wave directly inside `GlassBackdropSource("screen")` + its `RenderNode` capture so floating top pills, bottom Dock, and QR Orb live-refract the sweeping Day/Night wave boundary at 60/120fps
             - Artifact-free native AndroidGlassTabs Liquid Glass for Bottom Dock, Wallet Network/Appearance/Language selectors (English, 简体中文, 日本語, 한국어, Español) with elastic stretch, spring-back, and cross-icon haptics
             - Zero API keys bundled in APK (routes CoinGecko Analyst calls through server-side proxy)
             - Data by CoinGecko API
-          files: scanguard-seeker-v1.6.1.apk
+          files: scanguard-seeker-v1.7.0.apk

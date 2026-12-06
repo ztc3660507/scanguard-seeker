@@ -272,7 +272,7 @@ export const darkPalette: AppPalette = {
     backdropSource: 'screen',
     theme: 'dark',
     glassEffectStyle: 'clear',
-    tintColor: 'rgba(16,22,36,0.18)',
+    tintColor: 'rgba(14,20,34,0.22)',
     blurRadius: 2.2,
     refraction: true,
     fallbackColor: 'rgba(18,24,36,0.68)',
@@ -382,12 +382,12 @@ export function ThemeProvider({ children }: PropsWithChildren) {
             requestAnimationFrame(() => {
               requestAnimationFrame(() => {
                 nativeReveal
-                  .playCircularReveal?.(x, y, 480, contract)
+                  .playCircularReveal?.(x, y, 520, contract)
                   .catch(() => {})
                   .finally(() => {
                     setTimeout(() => {
                       animating.current = false
-                    }, 520)
+                    }, 560)
                   })
               })
             })

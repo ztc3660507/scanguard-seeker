@@ -408,7 +408,9 @@ import android.view.HapticFeedbackConstants
         return@AsyncFunction
       }
       activity.runOnUiThread {
-        promise.resolve(ThemeRevealOverlay.capture(activity))
+        ThemeRevealOverlay.capture(activity) { ok ->
+          promise.resolve(ok)
+        }
       }
     }
 
@@ -504,8 +506,9 @@ import android.view.ViewTreeObserver
       if (name == "camera") {
         val frame = cameraFrame()
         if (frame != null && (frame !== lastRecordedCameraFrame || !cameraFrameRecorded)) {
+          val firstFrame = !cameraFrameRecorded
           if (recordCameraBitmap(frame)) {
-            invalidate()
+            if (firstFrame) invalidate()
             GlassSources.sourceRedrawn(name)
           }
         }
@@ -560,6 +563,14 @@ import android.view.ViewTreeObserver
     sourceName?.let { GlassSources.unregister(it, this) }`,
       ],
       [
+        `  override fun dispatchDraw(canvas: Canvas) {
+    super.dispatchDraw(canvas)`,
+        `  override fun dispatchDraw(canvas: Canvas) {
+    super.dispatchDraw(canvas)
+    val revealActive = sourceName == "screen" && ThemeRevealOverlay.isBackdropRevealActive(this)
+    if (revealActive) ThemeRevealOverlay.drawBackdropReveal(canvas, this)`,
+      ],
+      [
         `    try {
       background?.draw(recording)
       val time = drawingTime
@@ -584,8 +595,30 @@ import android.view.ViewTreeObserver
           val child = getChildAt(i)
           if (child.visibility == VISIBLE) drawChild(recording, child, time)
         }
+        if (revealActive) ThemeRevealOverlay.drawBackdropReveal(recording, this)
       }
     } finally {`,
+      ],
+      [
+        `  fun sourceRedrawn(name: String) {
+    for ((watched, callback) in watchers.values.toList()) {
+      if (watched == name) callback()
+    }
+  }`,
+        `  fun sourceRedrawn(name: String) {
+    for ((watched, callback) in watchers.values.toList()) {
+      if (watched == name) callback()
+    }
+  }
+
+  fun watcherViews(name: String): List<View> =
+    watchers.entries.mapNotNull { (key, entry) ->
+      if (entry.first == name) (key as? SourceBackdrop)?.view else null
+    }`,
+      ],
+      [
+        'internal class SourceBackdrop(\n  private val view: View,',
+        'internal class SourceBackdrop(\n  internal val view: View,',
       ],
       [
         '      val found = GlassSources.find(name) ?: return null\n',
@@ -617,7 +650,7 @@ import android.view.ViewTreeObserver
       ],
       [
         'import kotlinx.coroutines.cancel\n',
-        'import kotlinx.coroutines.asExecutor\nimport kotlinx.coroutines.cancel\n',
+        'import kotlinx.coroutines.asExecutor\nimport kotlinx.coroutines.cancel\nimport java.util.concurrent.atomic.AtomicLong\n',
       ],
       [
         '        imageAnalysisUseCase?.targetRotation = rotation',
@@ -633,6 +666,7 @@ import android.view.ViewTreeObserver
   private var glassFrameGeneration = 0
   private var lastAnalysisFrameMs: Long? = null
   private var lastPublishedFrameMs = 0L
+  private val lastBarcodeScanMs = AtomicLong(0L)
   private val previewFallback = Runnable { refreshGlassPreviewFallback() }
 
   private var previewView = PreviewView(context).apply {
@@ -641,17 +675,20 @@ import android.view.ViewTreeObserver
   }
 
   private fun publishGlassFrame(frame: Bitmap?) {
+    val hadFrame = getTag(${cameraFrameTag}) != null
     lastPublishedFrameMs = if (frame != null) SystemClock.uptimeMillis() else 0L
     setTag(${cameraFrameTag}, frame)
-    var ancestor = parent
-    while (ancestor is View) {
-      if (ancestor.javaClass.simpleName == "GlassBackdropSource") {
-        ancestor.invalidate()
-        return
+    if (hadFrame != (frame != null)) {
+      var ancestor = parent
+      while (ancestor is View) {
+        if (ancestor.javaClass.simpleName == "GlassBackdropSource") {
+          ancestor.invalidate()
+          return
+        }
+        ancestor = ancestor.parent
       }
-      ancestor = ancestor.parent
+      (parent as? View)?.invalidate()
     }
-    (parent as? View)?.invalidate()
   }
 
   private fun startGlassCameraFrames() {
@@ -807,9 +844,12 @@ import android.view.ViewTreeObserver
               }
             }
           )
+          lastBarcodeScanMs.set(0L)
           analyzer.setAnalyzer(Dispatchers.Default.asExecutor()) { imageProxy ->
             glassFrames.offer(imageProxy)
-            if (createdBarcode != null) {
+            val now = SystemClock.uptimeMillis()
+            val prev = lastBarcodeScanMs.get()
+            if (createdBarcode != null && now - prev >= 180L && lastBarcodeScanMs.compareAndSet(prev, now)) {
               createdBarcode.analyze(imageProxy)
             } else {
               imageProxy.close()
