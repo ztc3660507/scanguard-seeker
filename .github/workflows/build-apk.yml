@@ -58,28 +58,26 @@ jobs:
 
       - name: Rename signed APK
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.9.2.apk
-          ls -lh scanguard-seeker-v1.9.2.apk
+          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.9.3.apk
+          ls -lh scanguard-seeker-v1.9.3.apk
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: scanguard-seeker-v1.9.2-apk
-          path: scanguard-seeker-v1.9.2.apk
+          name: scanguard-seeker-v1.9.3-apk
+          path: scanguard-seeker-v1.9.3.apk
 
-      - name: Publish APK to GitHub Release (v1.9.2)
+      - name: Publish APK to GitHub Release (v1.9.3)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.9.2
-          name: ScanGuard Mobile v1.9.2 (Wallet appearance reveal)
+          tag_name: v1.9.3
+          name: ScanGuard Mobile v1.9.3 (Dock touch and liquid-glass recoil)
           body: |
             Installable native Android APK for **ScanGuard** (Long Tail: Seeker Mobile Apps with CoinGecko Data).
-            - **Wallet appearance reveal follows your selection.** The circle centers on the selected System, Light, or Dark segment at its current scroll position. Android reads the visible segment during the existing snapshot call, so theme switching starts without a separate measurement round trip.
-            - Built from official `npx solana-mobile@latest create` (`expo-web3js-minimal`)
-            - **Dock stability during startup and token scans.** Native touch release starts the droplet recoil before notifying React. Reanimated defers Fabric mounts out of native events, and glass surfaces share one screen capture layer.
-            - **Smooth day/night switching.** The transition settles active tab springs before capture, uses the cached reduced-motion preference and a 0.35x `PixelCopy` snapshot, starts on the next animation frame, and defers the Android navigation-bar restyle.
-            - **100% Background-Free Home Language Pill**: rebuilt collapsible quick-language drawer on UI-thread Reanimated spring pill + `GestureDetector` with zero `GlassBackdropSource` / `fallbackColor` flash
-            - **Native GestureDetector Cards + Zero-Glitch Bottom Dock + 30–60 FPS Live Camera AGSL Liquid Glass + iOS 26 Proximity Specular Spillover + Full 5-Language Scan Verdict Localization**
-            - Zero API keys bundled in APK (routes CoinGecko Analyst calls through server-side proxy)
+            - **Wallet and Alerts open during startup and while a scan is loading.** The native Dock receives touches over the token cards and trending rows behind it.
+            - **Liquid-glass Dock magnification is back.** The droplet swells on tap and springs back on release, including quick taps.
+            - **Wallet appearance.** The circular reveal follows the selected System, Light, or Dark segment after scrolling and uses a 0.35x `PixelCopy` snapshot.
+            - Draggable segmented controls, live camera AGSL liquid glass with proximity lighting, and five-language localization.
+            - CoinGecko requests use the server-side proxy. The APK contains no CoinGecko API key.
             - Data by CoinGecko API
-          files: scanguard-seeker-v1.9.2.apk
+          files: scanguard-seeker-v1.9.3.apk

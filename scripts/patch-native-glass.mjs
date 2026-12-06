@@ -4,6 +4,8 @@ const glass = 'expo-android-glass-view/android/src/main/java/expo/modules/androi
 const camera = 'expo-camera/android/src/main/java/expo/modules/camera'
 const cameraFrameTag = '0x76CA0001'
 const glassModule = `${glass}/ExpoAndroidGlassViewModule.kt`
+const glassTabs = `${glass}/AndroidGlassTabs.kt`
+const glassView = `${glass}/AndroidGlassView.kt`
 
 const themeSnapshotBridge = `    AsyncFunction("captureThemeSnapshot") { originNativeId: String?, promise: Promise ->
       val activity = appContext.currentActivity
@@ -21,9 +23,57 @@ const previousThemeSnapshotBridge = themeSnapshotBridge
   .replace('originNativeId: String?, promise: Promise', 'promise: Promise')
   .replace('capture(activity, originNativeId)', 'capture(activity)')
 
+// Apply the same changes to the upstream patch output and to v1.9.2 installations.
+function restoreDockTapMotion(content) {
+  return content
+    .replace(
+      '  private val barStretchY = Spring(dampingRatio = 0.48f, stiffness = 320f, threshold = 0.0005f)',
+      `  private val barStretchY = Spring(dampingRatio = 0.48f, stiffness = 320f, threshold = 0.0005f)
+  private val minimumTapScale = 1.12f
+  private var tapRecoilPending = false`,
+    )
+    .replace(
+      '    GlassProximity.clear(this)\n    trackVelocity = false',
+      '    GlassProximity.clear(this)\n    tapRecoilPending = false\n    trackVelocity = false',
+    )
+    .replace(
+      '  private fun release() {\n    pressProgress.target = 0f',
+      '  private fun release() {\n    tapRecoilPending = false\n    pressProgress.target = 0f',
+    )
+    .replace(
+      '    scaleYSpring.target = PRESSED_SCALE\n    loop.start()',
+      '    scaleYSpring.target = PRESSED_SCALE\n    tapRecoilPending = false\n    loop.start()',
+    )
+    .replace(
+      '    barOffsetX.step(seconds)\n    barOffsetY.step(seconds)',
+      `    // An up event can arrive before the first animation frame. Show a small swell first.
+    if (tapRecoilPending && scaleXSpring.value >= minimumTapScale) release()
+    barOffsetX.step(seconds)
+    barOffsetY.step(seconds)`,
+    )
+    .replace(
+      '        // A tap on a different tab leaves the selected droplet at rest until selection.\n        if (onDroplet) press()',
+      '        press()',
+    )
+    .replace('    finishGesture()\n    if (changed)', '    finishGesture(showPress = true)\n    if (changed)')
+    .replace('  private fun finishGesture() {', '  private fun finishGesture(showPress: Boolean = false) {')
+    .replace(
+      '    moveToValue(currentIndex.toFloat())\n    release()',
+      `    moveToValue(currentIndex.toFloat())
+    if (showPress && scaleXSpring.value < minimumTapScale) tapRecoilPending = true else release()`,
+    )
+}
+
+const glassTouchTargetEdit = [
+  '    background = if (surface == 0) null else GradientDrawable().apply {',
+  `    // Gesture Handler skips a handlerless ViewGroup with a null background. Keep the transparent
+    // drawable on interactive glass so it receives touches over gestures behind the glass.
+    background = if (surface == 0 && !interactive && !handlesOwnPress) null else GradientDrawable().apply {`,
+]
+
 const patches = [
   [
-    `${glass}/AndroidGlassTabs.kt`,
+    glassTabs,
     [
       ['import kotlin.math.roundToInt\n', 'import kotlin.math.roundToInt\nimport kotlin.math.tanh\n'],
       [
@@ -522,7 +572,7 @@ const patches = [
     ],
   ],
   [
-    `${glass}/AndroidGlassView.kt`,
+    glassView,
     [
       [
         `    if (width > 0 && reportedMode != null && mode != reportedMode) {
@@ -1431,6 +1481,19 @@ function planPatch([path, edits]) {
   const normalized = original.replaceAll('\r\n', '\n')
   // Upgrade the bridge in installations already patched by v1.9.1.
   let content = path === glassModule ? normalized.replace(previousThemeSnapshotBridge, themeSnapshotBridge) : normalized
+  const dockEdits = path === glassTabs ? edits.map(([before, after]) => [before, restoreDockTapMotion(after)]) : edits
+  if (path === glassTabs && content.includes('  private fun finishGesture() {')) content = restoreDockTapMotion(content)
+  content = applyEdits(path, content, dockEdits)
+  if (path === glassView) content = applyEdits(path, content, [glassTouchTargetEdit])
+  return {
+    path,
+    file,
+    changed: content !== normalized,
+    content: original.includes('\r\n') ? content.replaceAll('\n', '\r\n') : content,
+  }
+}
+
+function applyEdits(path, content, edits) {
   let changed = 0
 
   for (const [before, after] of edits) {
@@ -1451,12 +1514,7 @@ function planPatch([path, edits]) {
   }
 
   if (changed !== 0 && changed !== edits.length) throw new Error(`${path}: partially patched; reinstall dependencies`)
-  return {
-    path,
-    file,
-    changed: content !== normalized,
-    content: original.includes('\r\n') ? content.replaceAll('\n', '\r\n') : content,
-  }
+  return content
 }
 
 const plan = patches.map(planPatch)
