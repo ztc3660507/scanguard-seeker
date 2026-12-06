@@ -1,4 +1,4 @@
-import { type ComponentRef, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type ComponentRef, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Keyboard,
@@ -115,6 +115,26 @@ const sectionGap = 22
 const dockSize = 60
 const dockGap = 12
 
+function TabPage({ active, children }: { active: boolean; children: ReactNode }) {
+  const opacity = useSharedValue(active ? 1 : 0)
+  useLayoutEffect(() => {
+    opacity.set(withTiming(active ? 1 : 0, { duration: 160, easing: Easing.inOut(Easing.cubic) }))
+  }, [active, opacity])
+  const motion = useAnimatedStyle(() => ({ opacity: opacity.get() }))
+
+  return (
+    <Animated.View
+      pointerEvents={active ? 'auto' : 'none'}
+      accessibilityElementsHidden={!active}
+      importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
+      needsOffscreenAlphaCompositing
+      style={[StyleSheet.absoluteFill, motion]}
+    >
+      {children}
+    </Animated.View>
+  )
+}
+
 export default function HomeScreen() {
   const { account, connect, disconnect, connection, signMessage, signAndSendTransactions } = useMobileWallet()
   const { networks, selectedNetwork, setSelectedNetwork } = useNetwork()
@@ -122,9 +142,9 @@ export default function HomeScreen() {
   const { preference, isDark, colors, surfaces, setPreference, toggleQuickTheme } = useAppTheme()
   const insets = useSafeAreaInsets()
   const { width, fontScale } = useWindowDimensions()
-  const scrollView = useRef<ComponentRef<typeof ScrollView>>(null)
+  const scrollViews = useRef<(ComponentRef<typeof ScrollView> | null)[]>([])
   const scanFeedbackOffset = useRef(0)
-  const revealScanOnLayout = useRef(false)
+  const revealScanOnEntry = useRef(false)
   const scanRequest = useRef(0)
   const walletAddress = account?.publicKey.toBase58()
   const balanceKey = `${selectedNetwork.id}:${walletAddress ?? ''}`
@@ -233,9 +253,9 @@ export default function HomeScreen() {
     const mint = extractSolanaMint(rawMintOrUrl)
     Keyboard.dismiss()
     if (tabIndex === 0) {
-      scrollView.current?.scrollTo({ y: scanFeedbackOffset.current, animated: true })
+      scrollViews.current[0]?.scrollTo({ y: scanFeedbackOffset.current, animated: true })
     } else {
-      revealScanOnLayout.current = true
+      revealScanOnEntry.current = true
       setTabIndex(0)
     }
     if (!mint) {
@@ -405,7 +425,6 @@ export default function HomeScreen() {
     }
   }
 
-  const tab = tabs[tabIndex]
   const quickList = trending?.featured?.length ? trending.featured : QUICK_FALLBACK_TOKENS
   const walletBalanceSol = walletBalance?.key === balanceKey ? walletBalance.sol : null
   const seekerBadge = seekerStatus?.wallet === walletAddress ? seekerStatus : null
@@ -420,20 +439,23 @@ export default function HomeScreen() {
 
   const handleTabSelect = useCallback((index: number) => {
     if (!tabs[index]) return
-    if (index !== 0) revealScanOnLayout.current = false
+    if (index !== 0) revealScanOnEntry.current = false
     setTabIndex(index)
   }, [])
 
   useLayoutEffect(() => {
     if (tabIndex === previousTabIndex.current) return
     previousTabIndex.current = tabIndex
-    // Reset the shared scroll view after committing the destination page.
-    if (!revealScanOnLayout.current) scrollView.current?.scrollTo({ y: 0, animated: false })
+    Keyboard.dismiss()
+    // Keep the outgoing scroll offset visible during the fade and reset the incoming page.
+    const y = revealScanOnEntry.current ? scanFeedbackOffset.current : 0
+    revealScanOnEntry.current = false
+    scrollViews.current[tabIndex]?.scrollTo({ y, animated: false })
   }, [tabIndex])
 
   const handleBrandPress = () => {
-    if (tab.id === 'scan') {
-      scrollView.current?.scrollTo({ y: 0, animated: true })
+    if (tabIndex === 0) {
+      scrollViews.current[0]?.scrollTo({ y: 0, animated: true })
     } else {
       handleTabSelect(0)
     }
@@ -444,22 +466,13 @@ export default function HomeScreen() {
     if (!walletAddress) handleMwaConnect()
   }
 
-  return (
-    <View style={[styles.screen, { backgroundColor: colors.canvas }]}>
-      <GlassBackdropSource
-        name="screen"
-        style={StyleSheet.absoluteFill}
-        importantForAccessibility={scannerOpen ? 'no-hide-descendants' : 'auto'}
-      >
-        <View
-          pointerEvents="none"
-          style={[
-            styles.ambientCanvas,
-            { backgroundColor: colors.canvas, experimental_backgroundImage: colors.ambientGradient },
-          ]}
-        />
+  const renderPage = (tab: (typeof tabs)[number], index: number) => {
+    return (
+      <TabPage key={tab.id} active={tabIndex === index}>
         <ScrollView
-          ref={scrollView}
+          ref={(view) => {
+            scrollViews.current[index] = view
+          }}
           style={styles.scroll}
           contentContainerStyle={{
             paddingTop: insets.top + 74,
@@ -554,6 +567,7 @@ export default function HomeScreen() {
               {tab.id === 'scan' && (
                 <>
                   <ScanHero
+                    active={tabIndex === index}
                     mintInput={mintInput}
                     onChangeMint={setMintInput}
                     onScan={() => runScan(mintInput)}
@@ -561,10 +575,6 @@ export default function HomeScreen() {
                     showArtwork={width >= 320 && fontScale <= 1.4}
                     onLayout={({ nativeEvent: { layout } }) => {
                       scanFeedbackOffset.current = layout.y + layout.height + sectionGap
-                      if (revealScanOnLayout.current) {
-                        revealScanOnLayout.current = false
-                        scrollView.current?.scrollTo({ y: scanFeedbackOffset.current, animated: true })
-                      }
                     }}
                   />
 
@@ -955,6 +965,25 @@ export default function HomeScreen() {
             </View>
           </View>
         </ScrollView>
+      </TabPage>
+    )
+  }
+
+  return (
+    <View style={[styles.screen, { backgroundColor: colors.canvas }]}>
+      <GlassBackdropSource
+        name="screen"
+        style={StyleSheet.absoluteFill}
+        importantForAccessibility={scannerOpen ? 'no-hide-descendants' : 'auto'}
+      >
+        <View
+          pointerEvents="none"
+          style={[
+            styles.ambientCanvas,
+            { backgroundColor: colors.canvas, experimental_backgroundImage: colors.ambientGradient },
+          ]}
+        />
+        {tabs.map(renderPage)}
       </GlassBackdropSource>
 
       <AndroidGlassView
@@ -1110,6 +1139,7 @@ function CopyWalletAddress({ address }: { address: string }) {
 }
 
 type ScanHeroProps = {
+  active: boolean
   mintInput: string
   onChangeMint: (value: string) => void
   onScan: () => void
@@ -1118,14 +1148,14 @@ type ScanHeroProps = {
   showArtwork: boolean
 }
 
-function ScanHero({ mintInput, onChangeMint, onScan, onOpenCamera, onLayout, showArtwork }: ScanHeroProps) {
+function ScanHero({ active, mintInput, onChangeMint, onScan, onOpenCamera, onLayout, showArtwork }: ScanHeroProps) {
   const { t } = useI18n()
   const { colors } = useAppTheme()
   const breath = useSharedValue(0)
   const lensMotion = useAnimatedStyle(() => ({ transform: [{ scale: 1 + 0.028 * breath.get() }] }))
 
   useEffect(() => {
-    if (!showArtwork) return
+    if (!active || !showArtwork) return
     breath.set(
       withRepeat(
         withTiming(1, { duration: 2250, easing: Easing.inOut(Easing.sin) }),
@@ -1136,7 +1166,7 @@ function ScanHero({ mintInput, onChangeMint, onScan, onOpenCamera, onLayout, sho
       ),
     )
     return () => cancelAnimation(breath)
-  }, [breath, showArtwork])
+  }, [active, breath, showArtwork])
 
   return (
     <View style={[styles.hero, { backgroundColor: colors.heroBg }]} onLayout={onLayout}>
