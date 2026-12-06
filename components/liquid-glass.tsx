@@ -1,21 +1,23 @@
-import { type ComponentProps, type ComponentRef, useId, useRef } from 'react'
+import { type ComponentProps, useCallback, useId, useMemo } from 'react'
 import {
   ActivityIndicator,
   Platform,
-  Pressable,
   StyleSheet,
   Text,
   View,
   type GestureResponderEvent,
-  type PressableProps,
+  type Insets,
   type StyleProp,
+  type ViewProps,
   type ViewStyle,
 } from 'react-native'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import { AndroidGlassTabs, GlassBackdropSource } from 'expo-android-glass-view'
 import * as Haptics from 'expo-haptics'
 import * as WebBrowser from 'expo-web-browser'
+import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
 import { lightPalette, useAppTheme } from '@/lib/theme'
 
 export const colors = lightPalette
@@ -40,8 +42,6 @@ export const surfaces = StyleSheet.create({
   },
 })
 
-const AnimatedPressable = Animated.createAnimatedComponent(Pressable)
-
 function impact(style: Haptics.ImpactFeedbackStyle) {
   Haptics.impactAsync(style).catch(() => {})
 }
@@ -54,11 +54,13 @@ function confirmHaptic() {
   impact(Haptics.ImpactFeedbackStyle.Heavy)
 }
 
-type LiquidSurfaceButtonProps = Omit<PressableProps, 'children' | 'style' | 'onPress'> & {
+type LiquidSurfaceButtonProps = Omit<ViewProps, 'children' | 'style' | 'hitSlop'> & {
   children: React.ReactNode
   onPress: (event: GestureResponderEvent) => void
   style?: StyleProp<ViewStyle>
   radius?: number
+  disabled?: boolean
+  hitSlop?: number | Insets | null
   haptic?: Haptics.ImpactFeedbackStyle | false
 }
 
@@ -67,21 +69,141 @@ export function LiquidSurfaceButton({
   onPress,
   style,
   radius = 999,
-  disabled,
+  disabled = false,
+  hitSlop,
   haptic = Haptics.ImpactFeedbackStyle.Heavy,
+  onLayout,
   ...props
 }: LiquidSurfaceButtonProps) {
   const { colors: themeColors } = useAppTheme()
   const reducedMotion = useReducedMotion()
-  const buttonRef = useRef<ComponentRef<typeof View>>(null)
-  const boxOrigin = useRef<{ x: number; y: number } | null>(null)
-  const origin = useRef<{ pageX: number; pageY: number } | null>(null)
   const press = useSharedValue(0)
-  const glowReady = useSharedValue(0)
   const leanX = useSharedValue(0)
   const leanY = useSharedValue(0)
   const glowX = useSharedValue(0)
   const glowY = useSharedValue(0)
+  const boxW = useSharedValue(0)
+  const boxH = useSharedValue(0)
+  const activeMode = useSharedValue(0) // 0=none, 1=holdPan, 2=horizPan
+
+  const triggerPress = useCallback(
+    (pageX: number, pageY: number, locationX: number, locationY: number) => {
+      if (disabled) return
+      if (haptic) impact(haptic)
+      const synthetic = {
+        nativeEvent: { pageX, pageY, locationX, locationY },
+      } as GestureResponderEvent
+      onPress(synthetic)
+    },
+    [disabled, haptic, onPress],
+  )
+
+  const normalizedHitSlop = hitSlop ?? undefined
+
+  const gesture = useMemo(() => {
+    const applyPanUpdate = (tx: number, ty: number, x: number, y: number) => {
+      'worklet'
+      const nextLeanX = Math.tanh(tx / 29)
+      const nextLeanY = Math.tanh(ty / 27)
+      leanX.set(nextLeanX)
+      leanY.set(nextLeanY)
+      glowX.set(x)
+      glowY.set(y)
+    }
+
+    const holdPan = Gesture.Pan()
+      .enabled(!disabled)
+      .activateAfterLongPress(130)
+      .shouldCancelWhenOutside(false)
+      .onTouchesDown((event) => {
+        const touch = event.allTouches[0]
+        if (!touch) return
+        activeMode.set(0)
+        glowX.set(touch.x)
+        glowY.set(touch.y)
+        press.set(withSpring(1, liquidSpring))
+        scheduleOnRN(pressHaptic)
+      })
+      .onTouchesMove((event) => {
+        if (activeMode.get() !== 0) return
+        const touch = event.allTouches[0]
+        if (!touch) return
+        glowX.set(touch.x)
+        glowY.set(touch.y)
+      })
+      .onStart((event) => {
+        activeMode.set(1)
+        press.set(withSpring(1, liquidSpring))
+        glowX.set(event.x)
+        glowY.set(event.y)
+      })
+      .onUpdate((event) => {
+        applyPanUpdate(event.translationX, event.translationY, event.x, event.y)
+      })
+      .onEnd((event) => {
+        const inside = event.x >= -14 && event.x <= boxW.get() + 14 && event.y >= -14 && event.y <= boxH.get() + 14
+        const moved = Math.hypot(event.translationX, event.translationY)
+        if (inside && moved < 44) {
+          scheduleOnRN(triggerPress, event.absoluteX, event.absoluteY, event.x, event.y)
+        }
+      })
+      .onFinalize(() => {
+        if (activeMode.get() !== 2) {
+          activeMode.set(0)
+          press.set(withSpring(0, liquidSpring))
+          leanX.set(withSpring(0, liquidSpring))
+          leanY.set(withSpring(0, liquidSpring))
+        }
+      })
+
+    const horizPan = Gesture.Pan()
+      .enabled(!disabled)
+      .activeOffsetX([-10, 10])
+      .failOffsetY([-10, 10])
+      .shouldCancelWhenOutside(false)
+      .onStart((event) => {
+        activeMode.set(2)
+        press.set(withSpring(1, liquidSpring))
+        applyPanUpdate(event.translationX, event.translationY, event.x, event.y)
+      })
+      .onUpdate((event) => {
+        applyPanUpdate(event.translationX, event.translationY, event.x, event.y)
+      })
+      .onEnd((event) => {
+        const inside = event.x >= -14 && event.x <= boxW.get() + 14 && event.y >= -14 && event.y <= boxH.get() + 14
+        const moved = Math.hypot(event.translationX, event.translationY)
+        if (inside && moved < 36) {
+          scheduleOnRN(triggerPress, event.absoluteX, event.absoluteY, event.x, event.y)
+        }
+      })
+      .onFinalize(() => {
+        if (activeMode.get() === 2) {
+          activeMode.set(0)
+          press.set(withSpring(0, liquidSpring))
+          leanX.set(withSpring(0, liquidSpring))
+          leanY.set(withSpring(0, liquidSpring))
+        }
+      })
+
+    const tap = Gesture.Tap()
+      .enabled(!disabled)
+      .maxDistance(12)
+      .maxDuration(240)
+      .onEnd((event, success) => {
+        if (success) {
+          scheduleOnRN(triggerPress, event.absoluteX, event.absoluteY, event.x, event.y)
+        }
+      })
+
+    if (normalizedHitSlop !== undefined) {
+      holdPan.hitSlop(normalizedHitSlop)
+      horizPan.hitSlop(normalizedHitSlop)
+      tap.hitSlop(normalizedHitSlop)
+    }
+
+    return Gesture.Race(holdPan, horizPan, tap)
+  }, [activeMode, boxH, boxW, disabled, glowX, glowY, leanX, leanY, normalizedHitSlop, press, triggerPress])
+
   const motion = useAnimatedStyle(() => {
     if (reducedMotion) return { transform: [] }
     const horizontal = leanX.get()
@@ -97,102 +219,47 @@ export function LiquidSurfaceButton({
     }
   })
   const glow = useAnimatedStyle(() => ({
-    opacity: Math.max(0, Math.min(1, press.get())) * glowReady.get(),
+    opacity: Math.max(0, Math.min(1, press.get())),
     transform: [{ translateX: glowX.get() - 74 }, { translateY: glowY.get() - 74 }],
   }))
 
-  const syncBoxAndGlow = (pageX: number, pageY: number, resetStale: boolean) => {
-    if (resetStale) {
-      boxOrigin.current = null
-      glowReady.set(0)
-    } else if (boxOrigin.current) {
-      const tx = leanX.get() * 4.6
-      const ty = leanY.get() * 2.8
-      glowX.set(pageX - boxOrigin.current.x - tx)
-      glowY.set(pageY - boxOrigin.current.y - ty)
-      glowReady.set(1)
-    }
-    buttonRef.current?.measureInWindow((wx, wy) => {
-      const tx = leanX.get() * 4.6
-      const ty = leanY.get() * 2.8
-      const baseX = wx - tx
-      const baseY = wy - ty
-      boxOrigin.current = { x: baseX, y: baseY }
-      glowX.set(pageX - baseX - tx)
-      glowY.set(pageY - baseY - ty)
-      glowReady.set(1)
-    })
-  }
-
   return (
-    <AnimatedPressable
-      ref={buttonRef}
-      accessibilityRole="button"
-      {...props}
-      cancelable
-      disabled={disabled}
-      onTouchStart={({ nativeEvent }) => {
-        const { pageX, pageY } = nativeEvent
-        origin.current = { pageX, pageY }
-        syncBoxAndGlow(pageX, pageY, true)
-      }}
-      onPressIn={({ nativeEvent }) => {
-        const { pageX, pageY } = nativeEvent
-        origin.current = { pageX, pageY }
-        syncBoxAndGlow(pageX, pageY, false)
-        press.set(withSpring(1, liquidSpring))
-        pressHaptic()
-      }}
-      onTouchMove={({ nativeEvent }) => {
-        const start = origin.current
-        if (!start || nativeEvent.touches.length !== 1) return
-        const { pageX, pageY } = nativeEvent
-        const dx = pageX - start.pageX
-        const dy = pageY - start.pageY
-        const nextLeanX = Math.tanh(dx / 29)
-        const nextLeanY = Math.tanh(dy / 27)
-        leanX.set(nextLeanX)
-        leanY.set(nextLeanY)
-        const box = boxOrigin.current
-        if (box) {
-          glowX.set(pageX - box.x - nextLeanX * 4.6)
-          glowY.set(pageY - box.y - nextLeanY * 2.8)
-          glowReady.set(1)
-        }
-      }}
-      onPressOut={() => {
-        origin.current = null
-        press.set(withSpring(0, liquidSpring))
-        leanX.set(withSpring(0, liquidSpring))
-        leanY.set(withSpring(0, liquidSpring))
-      }}
-      onPress={(event) => {
-        if (haptic) impact(haptic)
-        onPress(event)
-      }}
-      style={[
-        styles.surface,
-        {
-          borderRadius: radius,
-          borderColor: themeColors.hairline,
-          borderTopColor: themeColors.surfaceTopBorder,
-          backgroundColor: themeColors.surfaceBg,
-        },
-        style,
-        disabled && styles.dimmed,
-        motion,
-      ]}
-    >
-      <View
-        pointerEvents="none"
-        style={[styles.sheen, { borderRadius: radius, experimental_backgroundImage: themeColors.sheenGradient }]}
+    <GestureDetector gesture={gesture}>
+      <Animated.View
+        accessible
+        accessibilityRole="button"
+        accessibilityActions={[{ name: 'activate' }]}
+        onAccessibilityAction={() => triggerPress(0, 0, 0, 0)}
+        {...props}
+        onLayout={(event) => {
+          boxW.set(event.nativeEvent.layout.width)
+          boxH.set(event.nativeEvent.layout.height)
+          onLayout?.(event)
+        }}
+        style={[
+          styles.surface,
+          {
+            borderRadius: radius,
+            borderColor: themeColors.hairline,
+            borderTopColor: themeColors.surfaceTopBorder,
+            backgroundColor: themeColors.surfaceBg,
+          },
+          style,
+          disabled && styles.dimmed,
+          motion,
+        ]}
       >
-        <Animated.View
-          style={[styles.fingerGlow, { experimental_backgroundImage: themeColors.fingerGlowGradient }, glow]}
-        />
-      </View>
-      {children}
-    </AnimatedPressable>
+        <View
+          pointerEvents="none"
+          style={[styles.sheen, { borderRadius: radius, experimental_backgroundImage: themeColors.sheenGradient }]}
+        >
+          <Animated.View
+            style={[styles.fingerGlow, { experimental_backgroundImage: themeColors.fingerGlowGradient }, glow]}
+          />
+        </View>
+        {children}
+      </Animated.View>
+    </GestureDetector>
   )
 }
 

@@ -1238,7 +1238,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     paddingVertical: 6,
   },
-  languageDisclosure: { overflow: 'hidden' },
+  languageDisclosure: { overflow: 'hidden', borderRadius: 22 },
   languagePanel: { position: 'absolute', left: 0, right: 0, top: 0, paddingTop: 8 },
   pageTitle: { fontSize: 32, fontWeight: '800', letterSpacing: -0.8 },
   body: { fontSize: 14, lineHeight: 21 },

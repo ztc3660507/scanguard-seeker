@@ -384,12 +384,12 @@ export function ThemeProvider({ children }: PropsWithChildren) {
             requestAnimationFrame(() => {
               requestAnimationFrame(() => {
                 nativeReveal
-                  .playCircularReveal?.(x, y, 520, contract)
+                  .playCircularReveal?.(x, y, 740, contract)
                   .catch(() => {})
                   .finally(() => {
                     setTimeout(() => {
                       animating.current = false
-                    }, 560)
+                    }, 780)
                   })
               })
             })

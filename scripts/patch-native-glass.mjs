@@ -223,7 +223,22 @@ const patches = [
         '  private fun select(index: Int) {\n    val target',
         '  private fun select(index: Int) {\n    vibrateTactile(26L, 255)\n    val target',
       ],
-      ['  private val clipPath = Path()', '  private val clipPath = Path()\n  private val barClipPath = Path()'],
+      [
+        `    val under: ((Canvas) -> Unit)? =
+      if (!BackdropApi.hasRenderNodeSetter && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {`,
+        `    if (BackdropRecording.active) {
+      val pillColor = if (theme == GlassTheme.LIGHT) 0x16000000 else 0x22FFFFFF
+      dropletFillPaint.color = pillColor
+      canvas.drawRoundRect(dropletRect, r, r, dropletFillPaint)
+      return
+    }
+    val under: ((Canvas) -> Unit)? =
+      if (!BackdropApi.hasRenderNodeSetter && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {`,
+      ],
+      [
+        '  private val clipPath = Path()',
+        '  private val clipPath = Path()\n  private val barClipPath = Path()\n  private val dropletFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)',
+      ],
       ['(stretch * 0.75f).coerceIn(-0.2f, 0.2f)', '(stretch * 0.6f).coerceIn(-0.16f, 0.16f)'],
       [
         `        { c ->
@@ -367,6 +382,30 @@ import android.view.HapticFeedbackConstants
       outlineAmbientShadowColor = shadow
       outlineSpotShadowColor = shadow
     }`,
+      ],
+      [
+        `  override fun draw(canvas: Canvas) {
+    capturedThisFrame = false
+    if (mode == BackdropMode.CAPTURE) drawCapturedBackdrop(canvas)
+    super.draw(canvas)
+  }`,
+        `  private val nestedFallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+  override fun draw(canvas: Canvas) {
+    capturedThisFrame = false
+    if (BackdropRecording.active) {
+      // Avoid nesting GPU RenderNode+RuntimeShader inside another GlassBackdropSource's
+      // captureNode (e.g. Wallet segmented controls scrolling under the bottom Dock),
+      // which corrupts HWUI/Skia with black arc artifacts. Draw a clean rounded capsule instead.
+      val r = (cornerRadius * density).coerceAtMost(minOf(width, height) / 2f)
+      nestedFallbackPaint.color = tintColor ?: fallbackColor ?: theme.fallback
+      canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), r, r, nestedFallbackPaint)
+      super.draw(canvas)
+      return
+    }
+    if (mode == BackdropMode.CAPTURE) drawCapturedBackdrop(canvas)
+    super.draw(canvas)
+  }`,
       ],
       [
         `  override fun onAttachedToWindow() {
@@ -718,6 +757,10 @@ import android.view.ViewTreeObserver
     sourceName?.let { GlassSources.sourceRedrawn(it) }
   }
 
+  private val layoutListener = ViewTreeObserver.OnGlobalLayoutListener {
+    if (sourceName != "camera") sourceName?.let { GlassSources.sourceRedrawn(it) }
+  }
+
   init {
     setWillNotDraw(false)
   }
@@ -743,6 +786,7 @@ import android.view.ViewTreeObserver
     sourceName?.let { GlassSources.unregister(it, this) }`,
         `    sourceName?.let { GlassSources.register(it, this) }
     viewTreeObserver.addOnScrollChangedListener(scrollListener)
+    viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
     startLiveRefresh()
     postDelayed({ if (isAttachedToWindow) invalidate() }, 220L)
   }
@@ -750,6 +794,7 @@ import android.view.ViewTreeObserver
   override fun onDetachedFromWindow() {
     stopLiveRefresh()
     viewTreeObserver.removeOnScrollChangedListener(scrollListener)
+    viewTreeObserver.removeOnGlobalLayoutListener(layoutListener)
     if (sourceName == "camera") {
       cameraFrameRecorded = false
       lastRecordedCameraFrame = null
@@ -762,8 +807,7 @@ import android.view.ViewTreeObserver
     super.dispatchDraw(canvas)`,
         `  override fun dispatchDraw(canvas: Canvas) {
     super.dispatchDraw(canvas)
-    val revealActive = sourceName == "screen" && ThemeRevealOverlay.isBackdropRevealActive(this)
-    if (revealActive) ThemeRevealOverlay.drawBackdropReveal(canvas, this)`,
+    if (BackdropRecording.active) return`,
       ],
       [
         `    try {
@@ -775,6 +819,8 @@ import android.view.ViewTreeObserver
       }
     } finally {`,
         `    cameraFrameRecorded = false
+    val prevRecording = BackdropRecording.active
+    BackdropRecording.active = true
     try {
       if (sourceName == "camera") {
         cameraFrame()?.let { frame ->
@@ -790,9 +836,20 @@ import android.view.ViewTreeObserver
           val child = getChildAt(i)
           if (child.visibility == VISIBLE) drawChild(recording, child, time)
         }
-        if (revealActive) ThemeRevealOverlay.drawBackdropReveal(recording, this)
       }
-    } finally {`,
+    } finally {
+      BackdropRecording.active = prevRecording`,
+      ],
+      [
+        `/** Named sources and who draws them (main thread only). */
+internal object GlassSources {`,
+        `/** Tracks when a GlassBackdropSource is recording its captureNode (main thread only). */
+internal object BackdropRecording {
+  var active = false
+}
+
+/** Named sources and who draws them (main thread only). */
+internal object GlassSources {`,
       ],
       [
         `  fun sourceRedrawn(name: String) {
