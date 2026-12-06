@@ -1,7 +1,6 @@
-import { type ComponentProps, useCallback, useId, useMemo } from 'react'
+import { type ComponentProps, useCallback, useEffect, useMemo } from 'react'
 import {
   ActivityIndicator,
-  Platform,
   StyleSheet,
   Text,
   View,
@@ -12,7 +11,6 @@ import {
   type ViewStyle,
 } from 'react-native'
 import Ionicons from '@expo/vector-icons/Ionicons'
-import { AndroidGlassTabs, GlassBackdropSource } from 'expo-android-glass-view'
 import * as Haptics from 'expo-haptics'
 import * as WebBrowser from 'expo-web-browser'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
@@ -338,9 +336,6 @@ export function AttributionPill() {
   )
 }
 
-const backdropBleedX = 64
-const backdropBleedY = 28
-
 type SegmentedControlProps = {
   segments: readonly { id: string; label: string; accessibilityLabel?: string }[]
   selectedIndex: number
@@ -350,95 +345,158 @@ type SegmentedControlProps = {
   frameless?: boolean
 }
 
-export function LiquidSegmentedControl({
-  segments,
-  selectedIndex,
-  onSelect,
-  sourceName,
-  refraction = true,
-  frameless = false,
-}: SegmentedControlProps) {
-  const { colors: themeColors } = useAppTheme()
-  const id = useId()
-  const backdropName = sourceName ?? `segments-${id}`
-  const android = Platform.OS === 'android'
+export function LiquidSegmentedControl({ segments, selectedIndex, onSelect }: SegmentedControlProps) {
+  const { colors: themeColors, isDark } = useAppTheme()
+  const count = Math.max(1, segments.length)
+  const barWidth = useSharedValue(0)
+  const activePos = useSharedValue(selectedIndex)
+  const pressing = useSharedValue(0)
+  const barLeanX = useSharedValue(0)
+  const barLeanY = useSharedValue(0)
+  const lastHovered = useSharedValue(selectedIndex)
+
+  useEffect(() => {
+    activePos.set(withSpring(selectedIndex, { damping: 17, stiffness: 320, mass: 0.72 }))
+  }, [activePos, selectedIndex])
+
+  const commitIndex = useCallback(
+    (index: number) => {
+      const clamped = Math.max(0, Math.min(count - 1, index))
+      confirmHaptic()
+      if (segments[clamped] && clamped !== selectedIndex) onSelect(clamped)
+    },
+    [count, onSelect, segments, selectedIndex],
+  )
+
+  const gesture = useMemo(() => {
+    const padding = 4
+    const indexFromX = (x: number) => {
+      'worklet'
+      const inner = Math.max(1, barWidth.get() - padding * 2)
+      const slot = ((x - padding) / inner) * count - 0.5
+      return Math.max(0, Math.min(count - 1, slot))
+    }
+
+    const scrub = Gesture.Pan()
+      .activeOffsetX([-6, 6])
+      .failOffsetY([-12, 12])
+      .shouldCancelWhenOutside(false)
+      .onTouchesDown((e) => {
+        const touch = e.allTouches[0]
+        if (!touch) return
+        pressing.set(withSpring(1, liquidSpring))
+        lastHovered.set(Math.round(indexFromX(touch.x)))
+        scheduleOnRN(pressHaptic)
+      })
+      .onUpdate((e) => {
+        const pos = indexFromX(e.x)
+        activePos.set(pos)
+        barLeanX.set(Math.tanh(e.translationX / 78))
+        barLeanY.set(Math.tanh(e.translationY / 44))
+        const hovered = Math.round(pos)
+        if (hovered !== lastHovered.get()) {
+          lastHovered.set(hovered)
+          scheduleOnRN(pressHaptic)
+        }
+      })
+      .onEnd((e) => {
+        const target = Math.round(indexFromX(e.x))
+        activePos.set(withSpring(target, { damping: 17, stiffness: 320, mass: 0.72 }))
+        scheduleOnRN(commitIndex, target)
+      })
+      .onFinalize(() => {
+        pressing.set(withSpring(0, liquidSpring))
+        barLeanX.set(withSpring(0, liquidSpring))
+        barLeanY.set(withSpring(0, liquidSpring))
+      })
+
+    const tap = Gesture.Tap()
+      .maxDistance(12)
+      .onEnd((e, success) => {
+        if (!success) return
+        const target = Math.round(indexFromX(e.x))
+        activePos.set(withSpring(target, { damping: 17, stiffness: 320, mass: 0.72 }))
+        scheduleOnRN(commitIndex, target)
+      })
+
+    return Gesture.Race(scrub, tap)
+  }, [activePos, barLeanX, barLeanY, barWidth, commitIndex, count, lastHovered, pressing])
+
+  const trackMotion = useAnimatedStyle(() => {
+    const lx = barLeanX.get()
+    const ly = barLeanY.get()
+    const swell = 1 + pressing.get() * 0.014
+    return {
+      transform: [
+        { translateX: lx * 3.5 },
+        { translateY: ly * 2.5 },
+        { scaleX: swell + Math.abs(lx) * 0.016 },
+        { scaleY: swell + Math.abs(ly) * 0.022 - Math.abs(lx) * 0.008 },
+      ],
+    }
+  })
+
+  const pillStyle = useAnimatedStyle(() => {
+    const padding = 4
+    const inner = Math.max(0, barWidth.get() - padding * 2)
+    const slotW = inner / count
+    const swellX = 1 + pressing.get() * 0.06
+    const swellY = 1 + pressing.get() * 0.1
+    return {
+      width: slotW,
+      transform: [{ translateX: activePos.get() * slotW }, { scaleX: swellX }, { scaleY: swellY }],
+    }
+  })
 
   return (
-    <View
-      style={[
-        styles.segmentSurface,
-        frameless ? styles.framelessSurface : { backgroundColor: themeColors.segmentSurfaceBg },
-        segments.length === 2 && !frameless && styles.twoSegmentSurface,
-      ]}
-    >
-      <View collapsable={false} style={styles.segmented}>
-        {android && (
-          <GlassBackdropSource
-            name={backdropName}
-            pointerEvents="none"
-            style={[
-              styles.segmentBackdrop,
-              { backgroundColor: frameless ? 'transparent' : themeColors.segmentSurfaceBg },
-            ]}
-          >
-            <View
-              style={[
-                styles.trackGlass,
-                styles.backdropTrack,
-                {
-                  backgroundColor: themeColors.segmentTrackBg,
-                  experimental_backgroundImage: themeColors.segmentTrackGradient,
-                },
-              ]}
-            />
-          </GlassBackdropSource>
-        )}
-        <AndroidGlassTabs
-          backdropSource={backdropName}
-          {...themeColors.segmentedGlass}
-          refraction={refraction}
-          selectedIndex={selectedIndex}
-          onTabSelected={(index) => {
-            if (!android) confirmHaptic()
-            if (segments[index] && index !== selectedIndex) onSelect(index)
-          }}
+    <GestureDetector gesture={gesture}>
+      <Animated.View
+        onLayout={({ nativeEvent: { layout } }) => barWidth.set(layout.width)}
+        style={[
+          styles.framelessTrack,
+          count === 2 && styles.twoSegmentTrack,
+          {
+            backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(218,232,248,0.42)',
+            borderColor: isDark ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.82)',
+          },
+          trackMotion,
+        ]}
+      >
+        <Animated.View
+          pointerEvents="none"
           style={[
-            styles.segmentTabs,
-            !android && {
-              ...styles.trackGlass,
-              backgroundColor: themeColors.segmentTrackBg,
-              experimental_backgroundImage: themeColors.segmentTrackGradient,
+            styles.framelessIndicator,
+            {
+              backgroundColor: isDark ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.88)',
+              borderColor: isDark ? 'rgba(255,255,255,0.28)' : '#FFFFFF',
+              boxShadow: isDark ? '0 3px 10px rgba(0,0,0,0.34)' : '0 3px 10px rgba(30,58,108,0.12)',
             },
+            pillStyle,
           ]}
-        >
-          {segments.map((segment, index) => (
-            <View
-              key={segment.id}
-              accessible={android}
-              accessibilityRole={android ? 'tab' : undefined}
-              accessibilityLabel={segment.accessibilityLabel ?? segment.label}
-              accessibilityState={android ? { selected: index === selectedIndex } : undefined}
-              accessibilityActions={android ? [{ name: 'activate' }] : undefined}
-              onAccessibilityAction={android ? () => onSelect(index) : undefined}
-              style={styles.segment}
+        />
+        {segments.map((segment, index) => (
+          <View
+            key={segment.id}
+            accessible
+            accessibilityRole="tab"
+            accessibilityLabel={segment.accessibilityLabel ?? segment.label}
+            accessibilityState={{ selected: index === selectedIndex }}
+            accessibilityActions={[{ name: 'activate' }]}
+            onAccessibilityAction={() => onSelect(index)}
+            style={styles.framelessSegment}
+          >
+            <Text
+              style={[styles.segmentLabel, { color: index === selectedIndex ? themeColors.link : themeColors.ink }]}
+              maxFontSizeMultiplier={1.25}
+              numberOfLines={1}
+              adjustsFontSizeToFit
             >
-              <Text
-                style={[
-                  styles.segmentLabel,
-                  { color: themeColors.ink },
-                  !android && index === selectedIndex && { color: themeColors.link },
-                ]}
-                maxFontSizeMultiplier={1.3}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-              >
-                {segment.label}
-              </Text>
-            </View>
-          ))}
-        </AndroidGlassTabs>
-      </View>
-    </View>
+              {segment.label}
+            </Text>
+          </View>
+        ))}
+      </Animated.View>
+    </GestureDetector>
   )
 }
 
@@ -479,42 +537,35 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   attributionText: { fontSize: 11, fontWeight: '700', flexShrink: 1 },
-  segmentSurface: {
+  framelessTrack: {
     alignSelf: 'center',
     width: '100%',
     maxWidth: 384,
-    paddingHorizontal: 30,
-    paddingVertical: 22,
-    borderRadius: 22,
-    overflow: 'hidden',
-  },
-  framelessSurface: {
-    backgroundColor: 'transparent',
-    paddingHorizontal: 4,
-    paddingVertical: 6,
+    height: 48,
+    padding: 4,
     borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
     overflow: 'visible',
   },
-  twoSegmentSurface: { maxWidth: 320, paddingHorizontal: 46 },
-  segmented: { direction: 'ltr', overflow: 'visible' },
-  segmentTabs: { height: 50, borderRadius: 999, overflow: 'visible' },
-  segmentBackdrop: {
-    position: 'absolute',
-    top: -backdropBleedY,
-    bottom: -backdropBleedY,
-    left: -backdropBleedX,
-    right: -backdropBleedX,
+  twoSegmentTrack: {
+    maxWidth: 264,
   },
-  trackGlass: {
+  framelessIndicator: {
+    position: 'absolute',
+    top: 4,
+    bottom: 4,
+    left: 4,
     borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
   },
-  backdropTrack: {
-    position: 'absolute',
-    top: backdropBleedY,
-    bottom: backdropBleedY,
-    left: backdropBleedX,
-    right: backdropBleedX,
+  framelessSegment: {
+    flex: 1,
+    alignSelf: 'stretch',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
   },
-  segment: { alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
   segmentLabel: { fontSize: 13, fontWeight: '700', textAlign: 'center', includeFontPadding: false },
 })

@@ -321,7 +321,24 @@ export function ThemeProvider({ children }: PropsWithChildren) {
   const systemScheme = useColorScheme()
   const [preference, setPreferenceState] = useState<ThemePreference>('system')
   const userSelected = useRef(false)
-  const animating = useRef(false)
+  const reducedMotionRef = useRef(false)
+  const revealSeq = useRef(0)
+
+  useEffect(() => {
+    let active = true
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((enabled) => {
+        if (active) reducedMotionRef.current = enabled
+      })
+      .catch(() => {})
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', (enabled) => {
+      reducedMotionRef.current = enabled
+    })
+    return () => {
+      active = false
+      sub.remove()
+    }
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -351,7 +368,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
       userSelected.current = true
       AsyncStorage.setItem(themeStorageKey, nextPref).catch(() => {})
 
-      if (nextResolved === resolvedTheme || animating.current) {
+      if (nextResolved === resolvedTheme) {
         setPreferenceState(nextPref)
         return
       }
@@ -359,12 +376,7 @@ export function ThemeProvider({ children }: PropsWithChildren) {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {})
 
       const nativeReveal = getRevealModule()
-      let reduced = false
-      try {
-        reduced = await AccessibilityInfo.isReduceMotionEnabled()
-      } catch {
-        reduced = false
-      }
+      const reduced = reducedMotionRef.current
 
       if (
         Platform.OS === 'android' &&
@@ -372,9 +384,10 @@ export function ThemeProvider({ children }: PropsWithChildren) {
         nativeReveal?.captureThemeSnapshot &&
         nativeReveal?.playCircularReveal
       ) {
-        animating.current = true
+        const seq = ++revealSeq.current
         try {
           const captured = await nativeReveal.captureThemeSnapshot()
+          if (seq !== revealSeq.current) return
           setPreferenceState(nextPref)
           if (captured) {
             const win = Dimensions.get('window')
@@ -382,25 +395,14 @@ export function ThemeProvider({ children }: PropsWithChildren) {
             const y = origin?.y ?? win.height * 0.25
             const contract = nextResolved === 'light'
             requestAnimationFrame(() => {
-              requestAnimationFrame(() => {
-                requestAnimationFrame(() => {
-                  nativeReveal
-                    .playCircularReveal?.(x, y, 640, contract)
-                    .catch(() => {})
-                    .finally(() => {
-                      setTimeout(() => {
-                        animating.current = false
-                      }, 680)
-                    })
-                })
-              })
+              if (seq !== revealSeq.current) return
+              nativeReveal.playCircularReveal?.(x, y, 600, contract).catch(() => {})
             })
             return
           }
         } catch {
           // Fall back to direct state update.
         }
-        animating.current = false
       }
 
       setPreferenceState(nextPref)

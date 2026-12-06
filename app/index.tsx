@@ -21,7 +21,6 @@ import Clipboard from '@react-native-clipboard/clipboard'
 import Animated, {
   cancelAnimation,
   Easing,
-  FadeInDown,
   ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
@@ -115,11 +114,6 @@ const quickTokenTags = new Map<string, MessageKey>([
 const sectionGap = 22
 const dockSize = 60
 const dockGap = 12
-const tabEntrance = FadeInDown.withInitialValues({ opacity: 0.7, transform: [{ translateY: 8 }] })
-  .springify()
-  .damping(19)
-  .stiffness(280)
-  .mass(0.78)
 
 export default function HomeScreen() {
   const { account, connect, disconnect, connection, signMessage, signAndSendTransactions } = useMobileWallet()
@@ -130,6 +124,7 @@ export default function HomeScreen() {
   const { width, fontScale } = useWindowDimensions()
   const scrollView = useRef<ComponentRef<typeof ScrollView>>(null)
   const themeCardRef = useRef<ComponentRef<typeof View>>(null)
+  const themeCardBounds = useRef<{ x: number; y: number; w: number; h: number } | null>(null)
   const scanFeedbackOffset = useRef(0)
   const revealScanOnLayout = useRef(false)
   const scanRequest = useRef(0)
@@ -139,8 +134,6 @@ export default function HomeScreen() {
 
   const [tabIndex, setTabIndex] = useState(0)
   const [languageOpen, setLanguageOpen] = useState(false)
-  const [languageSettled, setLanguageSettled] = useState(false)
-  const languageSettleTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [scannerOpen, setScannerOpen] = useState(false)
   const [mintInput, setMintInput] = useState('')
   const [scanLoading, setScanLoading] = useState(false)
@@ -148,7 +141,7 @@ export default function HomeScreen() {
   const [scanResult, setScanResult] = useState<TokenScanResult | null>(null)
 
   const [trending, setTrending] = useState<TrendingPayload | null>(null)
-  const [refreshing, setRefreshing] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
 
   // Alerts state
   const [alerts, setAlerts] = useState<TokenAlertRule[]>([])
@@ -186,27 +179,9 @@ export default function HomeScreen() {
 
   const toggleLanguage = () => {
     const next = !languageOpen
-    if (languageSettleTimer.current) {
-      clearTimeout(languageSettleTimer.current)
-      languageSettleTimer.current = null
-    }
     setLanguageOpen(next)
-    setLanguageSettled(false)
     languageProgress.set(withTiming(next ? 1 : 0, { duration: 220, easing: Easing.out(Easing.cubic) }))
-    if (next) {
-      languageSettleTimer.current = setTimeout(() => {
-        languageSettleTimer.current = null
-        setLanguageSettled(true)
-      }, 240)
-    }
   }
-
-  useEffect(
-    () => () => {
-      if (languageSettleTimer.current) clearTimeout(languageSettleTimer.current)
-    },
-    [],
-  )
 
   const selectLanguage = (index: number) => {
     const language = languages[index]
@@ -216,9 +191,11 @@ export default function HomeScreen() {
   const selectThemeFromCard = (index: number) => {
     const nextPref = themePreferences[index]
     if (!nextPref) return
-    if (themeCardRef.current?.measureInWindow) {
-      themeCardRef.current.measureInWindow((x, y, w, h) => {
-        setPreference(nextPref, { x: x + w * ((index + 0.5) / themePreferences.length), y: y + h * 0.65 })
+    const cached = themeCardBounds.current
+    if (cached) {
+      setPreference(nextPref, {
+        x: cached.x + cached.w * ((index + 0.5) / themePreferences.length),
+        y: cached.y + cached.h * 0.65,
       })
     } else {
       setPreference(nextPref)
@@ -452,7 +429,9 @@ export default function HomeScreen() {
   const tabsWidth = Math.min(240, Math.max(0, width - dockLeft - dockRight - dockSize - dockGap))
 
   const handleTabSelect = (index: number) => {
-    if (tabs[index]) setTabIndex(index)
+    if (!tabs[index] || index === tabIndex) return
+    setTabIndex(index)
+    scrollView.current?.scrollTo({ y: 0, animated: false })
   }
 
   const handleBrandPress = () => {
@@ -483,7 +462,6 @@ export default function HomeScreen() {
           ]}
         />
         <ScrollView
-          key={tab.id}
           ref={scrollView}
           style={styles.scroll}
           contentContainerStyle={{
@@ -511,7 +489,7 @@ export default function HomeScreen() {
           }
         >
           <View style={{ paddingLeft: left, paddingRight: right }}>
-            <Animated.View entering={tabEntrance} style={styles.content}>
+            <View style={styles.content}>
               <View style={styles.pageHeading}>
                 <Text accessibilityRole="header" style={[styles.pageTitle, { color: colors.ink }]}>
                   {t(tab.title)}
@@ -566,7 +544,6 @@ export default function HomeScreen() {
                         <LiquidSegmentedControl
                           sourceName="scan-language"
                           frameless
-                          refraction={languageSettled}
                           segments={languageSegments}
                           selectedIndex={languageIndex}
                           onSelect={selectLanguage}
@@ -901,7 +878,16 @@ export default function HomeScreen() {
                     <AttributionPill />
                   </View>
 
-                  <View ref={themeCardRef} collapsable={false} style={[surfaces.card, styles.card]}>
+                  <View
+                    ref={themeCardRef}
+                    collapsable={false}
+                    onLayout={() => {
+                      themeCardRef.current?.measureInWindow((x, y, w, h) => {
+                        if (w > 0 && h > 0) themeCardBounds.current = { x, y, w, h }
+                      })
+                    }}
+                    style={[surfaces.card, styles.card]}
+                  >
                     <View style={styles.cardHeading}>
                       <View style={[styles.glyphTile, { backgroundColor: colors.blueTileBg }]}>
                         <Ionicons
@@ -978,7 +964,7 @@ export default function HomeScreen() {
                   </View>
                 </>
               )}
-            </Animated.View>
+            </View>
           </View>
         </ScrollView>
       </GlassBackdropSource>

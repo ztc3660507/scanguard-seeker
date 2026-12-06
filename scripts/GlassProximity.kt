@@ -32,6 +32,12 @@ internal object GlassProximity {
     }
   }
 
+  fun settleAllTabs() {
+    for (view in views) {
+      if (view is AndroidGlassTabs) view.settleImmediately()
+    }
+  }
+
   fun emit(emitter: AndroidGlassView, localX: Float, localY: Float, intensity: Float) {
     if (!emitter.isAttachedToWindow || emitter.width <= 0 || emitter.height <= 0 || intensity <= 0.002f) {
       clear(emitter)

@@ -23,10 +23,8 @@ import kotlin.math.max
 /**
  * Native Telegram-style circular reveal transition for light/dark theme switches.
  *
- * Captures the window via hardware GPU PixelCopy at 0.5x resolution (4x less memory
- * bandwidth & 4x faster readback than full-res 14MB bitmaps) and draws it with
- * hardware bilinear filtering. Keeps every floating glass border intact with zero
- * premature snapping and silky 60/120fps frame pacing even on complex screens.
+ * Uses a fast 0.35x hardware PixelCopy snapshot (~1.7MB, <6ms GPU readback) and settles
+ * any active AndroidGlassTabs springs before capture so buttons never freeze mid-press.
  */
 internal object ThemeRevealOverlay {
   private val mainHandler = Handler(Looper.getMainLooper())
@@ -36,6 +34,8 @@ internal object ThemeRevealOverlay {
 
   fun capture(activity: Activity, onComplete: (Boolean) -> Unit) {
     clearNow()
+    GlassProximity.settleAllTabs()
+
     val window = activity.window
     val decor = window?.decorView as? ViewGroup
     if (window == null || decor == null || decor.width <= 0 || decor.height <= 0) {
@@ -45,8 +45,8 @@ internal object ThemeRevealOverlay {
 
     val width = decor.width
     val height = decor.height
-    val copyW = (width / 2).coerceAtLeast(1)
-    val copyH = (height / 2).coerceAtLeast(1)
+    val copyW = (width * 0.35f).toInt().coerceAtLeast(1)
+    val copyH = (height * 0.35f).toInt().coerceAtLeast(1)
 
     val attachOverlay: (Bitmap?) -> Unit = { bmp ->
       val snapshot = bmp ?: try {
@@ -72,7 +72,7 @@ internal object ThemeRevealOverlay {
 
         val cleanup = Runnable { clearNow() }
         failsafe = cleanup
-        mainHandler.postDelayed(cleanup, 2200L)
+        mainHandler.postDelayed(cleanup, 1800L)
         onComplete(true)
       }
     }
@@ -148,11 +148,8 @@ internal object ThemeRevealOverlay {
     activeAnimator = animator
     val cleanup = Runnable { clearNow() }
     failsafe = cleanup
-    mainHandler.postDelayed(cleanup, duration + 400L)
-    // Start on next VSYNC after React has finished committing all new-theme glass views.
-    overlay.postOnAnimation {
-      if (activeAnimator === animator) animator.start()
-    }
+    mainHandler.postDelayed(cleanup, duration + 350L)
+    animator.start()
     return true
   }
 

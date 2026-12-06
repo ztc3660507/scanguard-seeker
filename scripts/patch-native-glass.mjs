@@ -8,6 +8,7 @@ const patches = [
   [
     `${glass}/AndroidGlassTabs.kt`,
     [
+      ['import android.os.Build\n', 'import android.os.Build\nimport android.os.SystemClock\n'],
       ['import kotlin.math.roundToInt\n', 'import kotlin.math.roundToInt\nimport kotlin.math.tanh\n'],
       [
         '  private val onTabSelected by EventDispatcher<Map<String, Any?>>()',
@@ -70,12 +71,63 @@ const patches = [
   }`,
       ],
       [
+        `  fun setSelectedIndex(index: Int) {
+    val target = index.coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
+    if (target == currentIndex) return
+    currentIndex = target
+    if (width == 0 || gesture != Gesture.None) {
+      if (gesture == Gesture.None) snapToSelection()
+      return
+    }
+    animateToValue(target.toFloat())
+  }`,
+        `  private var lastUserSelectMs = 0L
+  private var releasedAtMs = 0L
+
+  internal fun settleImmediately() {
+    if (gesture != Gesture.None) return
+    loop.stop()
+    GlassProximity.clear(this)
+    trackVelocity = false
+    releasePending = false
+    velocity.snapTo(0f)
+    pressProgress.snapTo(0f)
+    scaleXSpring.snapTo(1f)
+    scaleYSpring.snapTo(1f)
+    barOffsetX.snapTo(0f)
+    barOffsetY.snapTo(0f)
+    barStretchX.snapTo(0f)
+    barStretchY.snapTo(0f)
+    snapToSelection()
+    updateBarTransform()
+    try {
+      applyBackdrop()
+    } catch (_: Throwable) {
+    }
+    invalidate()
+  }
+
+  fun setSelectedIndex(index: Int) {
+    val target = index.coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
+    if (target == currentIndex) return
+    // Ignore stale JS prop bounce-backs from in-flight network renders right after a user tap/drag.
+    if (SystemClock.uptimeMillis() - lastUserSelectMs < 450L) return
+    currentIndex = target
+    if (width == 0 || gesture != Gesture.None) {
+      if (gesture == Gesture.None) snapToSelection()
+      return
+    }
+    animateToValue(target.toFloat())
+  }`,
+      ],
+      [
         `  private fun release() {
     releasePending = true
     loop.start()
   }`,
         `  private fun release() {
     releasePending = true
+    releasedAtMs = SystemClock.uptimeMillis()
     barOffsetX.target = 0f
     barOffsetY.target = 0f
     barStretchX.target = 0f
@@ -240,14 +292,26 @@ const patches = [
       scaleXSpring.target = 1f
       scaleYSpring.target = 1f
     }`,
-        `    if (gesture == Gesture.None && !releasePending && (pressProgress.target > 0f || scaleXSpring.target > 1.01f)) {
+        `    val nowMs = SystemClock.uptimeMillis()
+    if (gesture == Gesture.None && !releasePending && (pressProgress.target > 0f || scaleXSpring.target > 1.01f)) {
       releasePending = true
+      releasedAtMs = nowMs
     }
-    if (releasePending && abs(value.value - value.target) < 0.05f * range) {
+    if (releasePending && (abs(value.value - value.target) < 0.06f * range || (releasedAtMs > 0L && nowMs - releasedAtMs > 260L))) {
       releasePending = false
       pressProgress.target = 0f
       scaleXSpring.target = 1f
       scaleYSpring.target = 1f
+    }
+    if (gesture == Gesture.None && releasedAtMs > 0L && nowMs - releasedAtMs > 520L) {
+      pressProgress.snapTo(0f)
+      scaleXSpring.snapTo(1f)
+      scaleYSpring.snapTo(1f)
+      barOffsetX.snapTo(0f)
+      barOffsetY.snapTo(0f)
+      barStretchX.snapTo(0f)
+      barStretchY.snapTo(0f)
+      releasedAtMs = 0L
     }`,
       ],
       [
@@ -262,6 +326,7 @@ const patches = [
         `  private fun select(index: Int) {
     vibrateTactile(26L, 255)
     val target = index.coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
+    lastUserSelectMs = SystemClock.uptimeMillis()
     if (target != currentIndex) {
       currentIndex = target
       onTabSelected(mapOf("index" to target))
