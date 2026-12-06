@@ -163,9 +163,15 @@ export default function HomeScreen() {
 
   const languageHeight = useSharedValue(0)
   const languageProgress = useSharedValue(0)
-  const languageDisclosure = useAnimatedStyle(() => ({
-    height: languageHeight.get() * languageProgress.get(),
-    opacity: languageProgress.get(),
+  const languageDisclosure = useAnimatedStyle(() => {
+    const p = languageProgress.get()
+    return {
+      height: languageHeight.get() * p,
+      marginTop: 8 * p,
+    }
+  })
+  const languagePanelMotion = useAnimatedStyle(() => ({
+    transform: [{ translateY: (1 - languageProgress.get()) * -10 }],
   }))
   const languageIndex = languages.findIndex(({ id }) => id === locale)
   const activeLanguage = languages[languageIndex]
@@ -531,11 +537,15 @@ export default function HomeScreen() {
                       accessibilityElementsHidden={!languageOpen}
                       importantForAccessibility={languageOpen ? 'auto' : 'no-hide-descendants'}
                       pointerEvents={languageOpen ? 'auto' : 'none'}
-                      style={[styles.languageDisclosure, languageDisclosure]}
+                      style={[
+                        styles.languageDisclosure,
+                        { backgroundColor: colors.segmentSurfaceBg },
+                        languageDisclosure,
+                      ]}
                     >
-                      <View
+                      <Animated.View
                         onLayout={({ nativeEvent: { layout } }) => languageHeight.set(layout.height)}
-                        style={styles.languagePanel}
+                        style={[styles.languagePanel, languagePanelMotion]}
                       >
                         <LiquidSegmentedControl
                           sourceName="scan-language"
@@ -543,7 +553,7 @@ export default function HomeScreen() {
                           selectedIndex={languageIndex}
                           onSelect={selectLanguage}
                         />
-                      </View>
+                      </Animated.View>
                     </Animated.View>
                   )}
                 </View>
@@ -1239,7 +1249,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   languageDisclosure: { overflow: 'hidden', borderRadius: 22 },
-  languagePanel: { position: 'absolute', left: 0, right: 0, top: 0, paddingTop: 8 },
+  languagePanel: { position: 'absolute', left: 0, right: 0, top: 0 },
   pageTitle: { fontSize: 32, fontWeight: '800', letterSpacing: -0.8 },
   body: { fontSize: 14, lineHeight: 21 },
   meta: { fontSize: 12, lineHeight: 17 },

@@ -375,8 +375,9 @@ import android.view.HapticFeedbackConstants
       outlineAmbientShadowColor = 0x33000000
       outlineSpotShadowColor = 0x33000000
     }`,
-        `    // iOS draws a soft shadow under floating glass capsules (regular and clear).
-    elevation = if (labEffect == null) (if (glassEffectStyle == GlassEffectStyle.REGULAR) 6f else 3f) * density else 0f
+        `    // iOS draws a soft shadow under floating glass capsules (screen/camera); inline recessed controls stay shadow-free.
+    val isFloatingGlass = backdropSource == null || backdropSource == "screen" || backdropSource == "camera"
+    elevation = if (labEffect == null && isFloatingGlass) (if (glassEffectStyle == GlassEffectStyle.REGULAR) 6f else 3f) * density else 0f
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
       val shadow = if (glassEffectStyle == GlassEffectStyle.REGULAR) 0x33000000 else 0x18000000
       outlineAmbientShadowColor = shadow
