@@ -383,14 +383,16 @@ export function ThemeProvider({ children }: PropsWithChildren) {
             const contract = nextResolved === 'light'
             requestAnimationFrame(() => {
               requestAnimationFrame(() => {
-                nativeReveal
-                  .playCircularReveal?.(x, y, 740, contract)
-                  .catch(() => {})
-                  .finally(() => {
-                    setTimeout(() => {
-                      animating.current = false
-                    }, 780)
-                  })
+                requestAnimationFrame(() => {
+                  nativeReveal
+                    .playCircularReveal?.(x, y, 640, contract)
+                    .catch(() => {})
+                    .finally(() => {
+                      setTimeout(() => {
+                        animating.current = false
+                      }, 680)
+                    })
+                })
               })
             })
             return

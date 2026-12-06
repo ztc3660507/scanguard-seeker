@@ -213,35 +213,17 @@ export default function HomeScreen() {
     if (language) setLocale(language.id)
   }
 
-  const themeSwitchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-
   const selectThemeFromCard = (index: number) => {
     const nextPref = themePreferences[index]
     if (!nextPref) return
-    if (themeSwitchTimer.current) {
-      clearTimeout(themeSwitchTimer.current)
-      themeSwitchTimer.current = null
+    if (themeCardRef.current?.measureInWindow) {
+      themeCardRef.current.measureInWindow((x, y, w, h) => {
+        setPreference(nextPref, { x: x + w * ((index + 0.5) / themePreferences.length), y: y + h * 0.65 })
+      })
+    } else {
+      setPreference(nextPref)
     }
-    // Let the native Appearance droplet finish settling onto the chosen tab (~110ms)
-    // before GPU PixelCopy snapshots the window so the button never freezes mid-press.
-    themeSwitchTimer.current = setTimeout(() => {
-      themeSwitchTimer.current = null
-      if (themeCardRef.current?.measureInWindow) {
-        themeCardRef.current.measureInWindow((x, y, w, h) => {
-          setPreference(nextPref, { x: x + w * ((index + 0.5) / themePreferences.length), y: y + h * 0.65 })
-        })
-      } else {
-        setPreference(nextPref)
-      }
-    }, 110)
   }
-
-  useEffect(
-    () => () => {
-      if (themeSwitchTimer.current) clearTimeout(themeSwitchTimer.current)
-    },
-    [],
-  )
 
   const refreshTrending = useCallback(() => {
     fetchTrendingTokens()
@@ -575,11 +557,7 @@ export default function HomeScreen() {
                       accessibilityElementsHidden={!languageOpen}
                       importantForAccessibility={languageOpen ? 'auto' : 'no-hide-descendants'}
                       pointerEvents={languageOpen ? 'auto' : 'none'}
-                      style={[
-                        styles.languageDisclosure,
-                        { backgroundColor: colors.segmentSurfaceBg },
-                        languageDisclosure,
-                      ]}
+                      style={[styles.languageDisclosure, languageDisclosure]}
                     >
                       <Animated.View
                         onLayout={({ nativeEvent: { layout } }) => languageHeight.set(layout.height)}
@@ -587,6 +565,7 @@ export default function HomeScreen() {
                       >
                         <LiquidSegmentedControl
                           sourceName="scan-language"
+                          frameless
                           refraction={languageSettled}
                           segments={languageSegments}
                           selectedIndex={languageIndex}
@@ -1287,7 +1266,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     paddingVertical: 6,
   },
-  languageDisclosure: { overflow: 'hidden', borderRadius: 22 },
+  languageDisclosure: { overflow: 'hidden', borderRadius: 999 },
   languagePanel: { position: 'absolute', left: 0, right: 0, top: 0 },
   pageTitle: { fontSize: 32, fontWeight: '800', letterSpacing: -0.8 },
   body: { fontSize: 14, lineHeight: 21 },

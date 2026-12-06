@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { Platform } from 'react-native'
 import { NavigationBar } from 'expo-navigation-bar'
 import { Stack } from 'expo-router'
@@ -11,11 +11,21 @@ import { useAppTheme } from '@/lib/theme'
 function ThemedNavigator() {
   const { isDark, colors } = useAppTheme()
   const barStyle = isDark ? 'light' : 'dark'
+  const mounted = useRef(false)
 
   useEffect(() => {
-    if (Platform.OS === 'android') {
+    if (Platform.OS !== 'android') return
+    if (!mounted.current) {
+      mounted.current = true
       NavigationBar.setStyle(barStyle)
+      return
     }
+    // Defer WindowManager nav-bar restyle until after the circular theme reveal finishes
+    // so Android does not trigger a mid-animation DecorView relayout stutter.
+    const timer = setTimeout(() => {
+      NavigationBar.setStyle(barStyle)
+    }, 680)
+    return () => clearTimeout(timer)
   }, [barStyle])
 
   return (

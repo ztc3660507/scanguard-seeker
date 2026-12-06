@@ -347,6 +347,7 @@ type SegmentedControlProps = {
   onSelect: (index: number) => void
   sourceName?: string
   refraction?: boolean
+  frameless?: boolean
 }
 
 export function LiquidSegmentedControl({
@@ -355,6 +356,7 @@ export function LiquidSegmentedControl({
   onSelect,
   sourceName,
   refraction = true,
+  frameless = false,
 }: SegmentedControlProps) {
   const { colors: themeColors } = useAppTheme()
   const id = useId()
@@ -365,8 +367,8 @@ export function LiquidSegmentedControl({
     <View
       style={[
         styles.segmentSurface,
-        { backgroundColor: themeColors.segmentSurfaceBg },
-        segments.length === 2 && styles.twoSegmentSurface,
+        frameless ? styles.framelessSurface : { backgroundColor: themeColors.segmentSurfaceBg },
+        segments.length === 2 && !frameless && styles.twoSegmentSurface,
       ]}
     >
       <View collapsable={false} style={styles.segmented}>
@@ -374,7 +376,10 @@ export function LiquidSegmentedControl({
           <GlassBackdropSource
             name={backdropName}
             pointerEvents="none"
-            style={[styles.segmentBackdrop, { backgroundColor: themeColors.segmentSurfaceBg }]}
+            style={[
+              styles.segmentBackdrop,
+              { backgroundColor: frameless ? 'transparent' : themeColors.segmentSurfaceBg },
+            ]}
           >
             <View
               style={[
@@ -482,6 +487,13 @@ const styles = StyleSheet.create({
     paddingVertical: 22,
     borderRadius: 22,
     overflow: 'hidden',
+  },
+  framelessSurface: {
+    backgroundColor: 'transparent',
+    paddingHorizontal: 4,
+    paddingVertical: 6,
+    borderRadius: 999,
+    overflow: 'visible',
   },
   twoSegmentSurface: { maxWidth: 320, paddingHorizontal: 46 },
   segmented: { direction: 'ltr', overflow: 'visible' },

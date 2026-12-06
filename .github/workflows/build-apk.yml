@@ -58,26 +58,26 @@ jobs:
 
       - name: Rename signed APK
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.8.1.apk
-          ls -lh scanguard-seeker-v1.8.1.apk
+          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.8.2.apk
+          ls -lh scanguard-seeker-v1.8.2.apk
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: scanguard-seeker-v1.8.1-apk
-          path: scanguard-seeker-v1.8.1.apk
+          name: scanguard-seeker-v1.8.2-apk
+          path: scanguard-seeker-v1.8.2.apk
 
-      - name: Publish APK to GitHub Release (v1.8.1)
+      - name: Publish APK to GitHub Release (v1.8.2)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.8.1
-          name: ScanGuard Mobile v1.8.1 (Zero-Gray-Arch Language Drawer + Silky GestureDetector Cards + Zero-Glitch Dock APK)
+          tag_name: v1.8.2
+          name: ScanGuard Mobile v1.8.2 (Frameless Language Pill + Smooth 0.5x PixelCopy Theme Reveal APK)
           body: |
             Installable native Android APK for **ScanGuard** (Long Tail: Seeker Mobile Apps with CoinGecko Data).
             - Built from official `npx solana-mobile@latest create` (`expo-web3js-minimal`)
-            - **Zero-Gray-Arch Language Drawer + Zero-Stuck Wallet Appearance Switcher**: fixed `lensMirror` sampling clipped-out bottom pixels during the 220ms height slide by pausing rim refraction until settled + requiring `captureNode.hasDisplayList() == true`; fixed `AndroidGlassTabs` `tabsCount` prop re-render clobbering and added droplet release failsafe + 110ms settle before `PixelCopy` so the Wallet Appearance slider never freezes mid-press during Light/Dark switches
-            - **Native GestureDetector Card Press/Drag vs ScrollView Arbitration**: UI-thread `react-native-gesture-handler` (`holdPan` 130ms + `horizPan` + `tap`), zero premature bounce-back, 120fps fingertip specular glow
-            - **Zero-Glitch Bottom Dock + 740ms Zero-Snap GPU PixelCopy Theme Reveal + 30–60 FPS Live Camera AGSL Liquid Glass + iOS 26 Proximity Specular Spillover + Full 5-Language Scan Verdict Localization**
+            - **Frameless Floating Home Language Pill**: removed the solid outer box background around the home language switcher so only the clean liquid-glass capsule glides smoothly over the ambient canvas with zero background flash
+            - **Butter-Smooth Wallet Theme Switching**: switched `ThemeRevealOverlay` `PixelCopy` to 0.5x resolution (4x faster readback & 4x less GPU memory), removed artificial 110ms delay, deferred Android `NavigationBar.setStyle` until after the 640ms reveal finishes (eliminating WindowManager DecorView relayout stutter on Wallet), and waited 3 frames behind the overlay before starting the VSYNC reveal
+            - **Native GestureDetector Cards + Zero-Glitch Bottom Dock + 30–60 FPS Live Camera AGSL Liquid Glass + iOS 26 Proximity Specular Spillover + Full 5-Language Scan Verdict Localization**
             - Zero API keys bundled in APK (routes CoinGecko Analyst calls through server-side proxy)
             - Data by CoinGecko API
-          files: scanguard-seeker-v1.8.1.apk
+          files: scanguard-seeker-v1.8.2.apk
