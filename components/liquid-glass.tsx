@@ -1,6 +1,7 @@
 import { type ComponentProps, useCallback, useEffect, useMemo } from 'react'
 import {
   ActivityIndicator,
+  Platform,
   StyleSheet,
   Text,
   View,
@@ -13,6 +14,7 @@ import {
 import Ionicons from '@expo/vector-icons/Ionicons'
 import * as Haptics from 'expo-haptics'
 import * as WebBrowser from 'expo-web-browser'
+import { AndroidGlassTabs } from 'expo-android-glass-view'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
@@ -340,13 +342,76 @@ type SegmentedControlProps = {
   segments: readonly { id: string; label: string; accessibilityLabel?: string; nativeID?: string }[]
   selectedIndex: number
   onSelect: (index: number) => void
-  sourceName?: string
-  refraction?: boolean
+  nativeLens?: boolean
   frameless?: boolean
 }
 
-export function LiquidSegmentedControl({ segments, selectedIndex, onSelect }: SegmentedControlProps) {
-  const { colors: themeColors, isDark } = useAppTheme()
+export function LiquidSegmentedControl(props: SegmentedControlProps) {
+  if (props.nativeLens && Platform.OS === 'android' && Number(Platform.Version) >= 33) {
+    return <NativeSegmentedControl {...props} />
+  }
+  return <AnimatedSegmentedControl {...props} />
+}
+
+function SegmentLabel({
+  segment,
+  selected,
+  onSelect,
+}: {
+  segment: SegmentedControlProps['segments'][number]
+  selected: boolean
+  onSelect: () => void
+}) {
+  const { colors: themeColors } = useAppTheme()
+  return (
+    <View
+      nativeID={segment.nativeID}
+      accessible
+      accessibilityRole="tab"
+      accessibilityLabel={segment.accessibilityLabel ?? segment.label}
+      accessibilityState={{ selected }}
+      accessibilityActions={[{ name: 'activate' }]}
+      onAccessibilityAction={onSelect}
+      style={styles.framelessSegment}
+    >
+      <Text
+        style={[styles.segmentLabel, { color: selected ? themeColors.link : themeColors.ink }]}
+        maxFontSizeMultiplier={1.25}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+      >
+        {segment.label}
+      </Text>
+    </View>
+  )
+}
+
+function NativeSegmentedControl({ segments, selectedIndex, onSelect }: SegmentedControlProps) {
+  const { colors: themeColors } = useAppTheme()
+  return (
+    <AndroidGlassTabs
+      {...themeColors.segmentedGlass}
+      frameless
+      backdropSource="wallet-ambient"
+      lensBackdropColor={themeColors.cardBg}
+      selectedIndex={selectedIndex}
+      onTabSelected={onSelect}
+      style={[styles.framelessTrack, segments.length === 2 && styles.twoSegmentTrack, styles.transparentTrack]}
+    >
+      {segments.map((segment, index) => (
+        <SegmentLabel
+          key={segment.id}
+          segment={segment}
+          selected={index === selectedIndex}
+          onSelect={() => onSelect(index)}
+        />
+      ))}
+    </AndroidGlassTabs>
+  )
+}
+
+function AnimatedSegmentedControl({ segments, selectedIndex, onSelect, frameless }: SegmentedControlProps) {
+  const { isDark } = useAppTheme()
   const count = Math.max(1, segments.length)
   const barWidth = useSharedValue(0)
   const activePos = useSharedValue(selectedIndex)
@@ -459,6 +524,7 @@ export function LiquidSegmentedControl({ segments, selectedIndex, onSelect }: Se
             backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(218,232,248,0.42)',
             borderColor: isDark ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.82)',
           },
+          frameless && styles.transparentTrack,
           trackMotion,
         ]}
       >
@@ -469,32 +535,22 @@ export function LiquidSegmentedControl({ segments, selectedIndex, onSelect }: Se
             {
               backgroundColor: isDark ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.88)',
               borderColor: isDark ? 'rgba(255,255,255,0.28)' : '#FFFFFF',
-              boxShadow: isDark ? '0 3px 10px rgba(0,0,0,0.34)' : '0 3px 10px rgba(30,58,108,0.12)',
+              boxShadow: frameless
+                ? 'none'
+                : isDark
+                  ? '0 3px 10px rgba(0,0,0,0.34)'
+                  : '0 3px 10px rgba(30,58,108,0.12)',
             },
             pillStyle,
           ]}
         />
         {segments.map((segment, index) => (
-          <View
+          <SegmentLabel
             key={segment.id}
-            nativeID={segment.nativeID}
-            accessible
-            accessibilityRole="tab"
-            accessibilityLabel={segment.accessibilityLabel ?? segment.label}
-            accessibilityState={{ selected: index === selectedIndex }}
-            accessibilityActions={[{ name: 'activate' }]}
-            onAccessibilityAction={() => onSelect(index)}
-            style={styles.framelessSegment}
-          >
-            <Text
-              style={[styles.segmentLabel, { color: index === selectedIndex ? themeColors.link : themeColors.ink }]}
-              maxFontSizeMultiplier={1.25}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-            >
-              {segment.label}
-            </Text>
-          </View>
+            segment={segment}
+            selected={index === selectedIndex}
+            onSelect={() => onSelect(index)}
+          />
         ))}
       </Animated.View>
     </GestureDetector>
@@ -552,6 +608,10 @@ const styles = StyleSheet.create({
   },
   twoSegmentTrack: {
     maxWidth: 264,
+  },
+  transparentTrack: {
+    backgroundColor: 'transparent',
+    borderWidth: 0,
   },
   framelessIndicator: {
     position: 'absolute',

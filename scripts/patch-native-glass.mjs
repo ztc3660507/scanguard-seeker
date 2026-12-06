@@ -1,4 +1,14 @@
 import { readFileSync, writeFileSync } from 'node:fs'
+import {
+  modulePolishEdits,
+  sourcePolishEdits,
+  tabsBuildPolishEdits,
+  tabsPolishEdits,
+  tabsTypePolishEdits,
+  tabsWrapperPolishEdits,
+  thumbPolishEdits,
+  viewPolishEdits,
+} from './glass-polish-edits.mjs'
 
 const glass = 'expo-android-glass-view/android/src/main/java/expo/modules/androidglassview'
 const camera = 'expo-camera/android/src/main/java/expo/modules/camera'
@@ -7,6 +17,20 @@ const glassModule = `${glass}/ExpoAndroidGlassViewModule.kt`
 const glassTabs = `${glass}/AndroidGlassTabs.kt`
 const glassThumb = `${glass}/GlassThumb.kt`
 const glassView = `${glass}/AndroidGlassView.kt`
+const polishEdits = new Map([
+  [glassModule, modulePolishEdits],
+  [glassTabs, tabsPolishEdits],
+  [glassThumb, thumbPolishEdits],
+  [glassView, viewPolishEdits],
+  [`${glass}/GlassBackdropSource.kt`, sourcePolishEdits],
+  ['expo-android-glass-view/src/AndroidGlassTabs.android.tsx', tabsWrapperPolishEdits],
+  ['expo-android-glass-view/build/AndroidGlassTabs.android.js', tabsBuildPolishEdits],
+  [
+    'expo-android-glass-view/src/AndroidGlassView.types.ts',
+    tabsTypePolishEdits.map((edit) => edit.map((part) => part.replace(/^  /gm, ''))),
+  ],
+  ['expo-android-glass-view/build/AndroidGlassView.types.d.ts', tabsTypePolishEdits],
+])
 
 const themeSnapshotBridge = `    AsyncFunction("captureThemeSnapshot") { originNativeId: String?, promise: Promise ->
       val activity = appContext.currentActivity
@@ -1716,6 +1740,11 @@ function planPatch([path, edits]) {
   const normalized = original.replaceAll('\r\n', '\n')
   // Upgrade the bridge in installations already patched by v1.9.1.
   let content = path === glassModule ? normalized.replace(previousThemeSnapshotBridge, themeSnapshotBridge) : normalized
+  const releaseEdits = polishEdits.get(path)
+  if (releaseEdits) {
+    // Unwrap the v1.9.5 changes while checking the older upstream anchors.
+    for (const [before, after] of [...releaseEdits].reverse()) content = content.replace(after, before)
+  }
   const frostEdits = path === glassTabs ? dockFrostEdits : path === glassThumb ? frostedThumbEdits : null
   // Check earlier patch anchors against their original output on successive installs.
   if (content.includes('frost = ::backdropParams') || content.includes('private val frost: (() -> EffectParams)?')) {
@@ -1734,6 +1763,7 @@ function planPatch([path, edits]) {
       ],
     ])
   }
+  if (releaseEdits) content = applyEdits(path, content, releaseEdits)
   return {
     path,
     file,
@@ -1766,11 +1796,16 @@ function applyEdits(path, content, edits) {
   return content
 }
 
-const plan = patches.map(planPatch)
+const allPatches = new Map(patches)
+for (const path of polishEdits.keys()) {
+  if (!allPatches.has(path)) allPatches.set(path, [])
+}
+const plan = [...allPatches].map(planPatch)
 const extraFiles = [
   ['GlassCameraFrames.kt', new URL(`../node_modules/${camera}/analyzers/GlassCameraFrames.kt`, import.meta.url)],
   ['ThemeRevealOverlay.kt', new URL(`../node_modules/${glass}/ThemeRevealOverlay.kt`, import.meta.url)],
   ['GlassProximity.kt', new URL(`../node_modules/${glass}/GlassProximity.kt`, import.meta.url)],
+  ['GlassHighlights.kt', new URL(`../node_modules/${glass}/GlassHighlights.kt`, import.meta.url)],
 ]
 for (const { path, file, changed, content } of plan) {
   if (changed) writeFileSync(file, content)

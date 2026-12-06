@@ -58,23 +58,24 @@ jobs:
 
       - name: Rename signed APK
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.9.4.apk
-          ls -lh scanguard-seeker-v1.9.4.apk
+          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.9.5.apk
+          ls -lh scanguard-seeker-v1.9.5.apk
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: scanguard-seeker-v1.9.4-apk
-          path: scanguard-seeker-v1.9.4.apk
+          name: scanguard-seeker-v1.9.5-apk
+          path: scanguard-seeker-v1.9.5.apk
 
-      - name: Publish APK to GitHub Release (v1.9.4)
+      - name: Publish APK to GitHub Release (v1.9.5)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.9.4
-          name: ScanGuard Mobile v1.9.4 (Frosted Dock and tab transitions)
+          tag_name: v1.9.5
+          name: ScanGuard Mobile v1.9.5 (Liquid Glass polish)
           body: |
             Installable native Android APK for **ScanGuard** (Long Tail: Seeker Mobile Apps with CoinGecko Data).
-            - The Dock droplet keeps its frosted glass in light and dark mode through press, glide, and spring recoil.
-            - Scan, Alerts, and Wallet crossfade while the selected page takes taps immediately.
+            - QR orb illumination stays inside the Dock's rounded glass.
+            - The Dock droplet gains a luminous rim and keeps the backdrop frosted through press and glide.
+            - Wallet's frameless segments regain native liquid glass and keep the theme reveal anchored to the selected segment.
             - Data by CoinGecko API
-          files: scanguard-seeker-v1.9.4.apk
+          files: scanguard-seeker-v1.9.5.apk

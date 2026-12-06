@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Keyboard,
   type LayoutChangeEvent,
-  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -552,7 +551,6 @@ export default function HomeScreen() {
                         style={[styles.languagePanel, languagePanelMotion]}
                       >
                         <LiquidSegmentedControl
-                          sourceName="scan-language"
                           frameless
                           segments={languageSegments}
                           selectedIndex={languageIndex}
@@ -787,7 +785,7 @@ export default function HomeScreen() {
                     <Text style={[styles.body, { color: colors.muted }]}>{t('wallet.adapterDescription')}</Text>
 
                     <LiquidSegmentedControl
-                      sourceName="wallet-networks"
+                      nativeLens
                       segments={networks.map((net) => ({
                         id: net.id,
                         label: networkLabel(net, t, true),
@@ -899,7 +897,7 @@ export default function HomeScreen() {
                       </Text>
                     </View>
                     <LiquidSegmentedControl
-                      sourceName="wallet-theme"
+                      nativeLens
                       segments={themeSegments}
                       selectedIndex={themeIndex}
                       onSelect={selectAppearance}
@@ -919,7 +917,7 @@ export default function HomeScreen() {
                       </View>
                     </View>
                     <LiquidSegmentedControl
-                      sourceName="wallet-language"
+                      nativeLens
                       segments={languageSegments}
                       selectedIndex={languageIndex}
                       onSelect={selectLanguage}
@@ -976,13 +974,14 @@ export default function HomeScreen() {
         style={StyleSheet.absoluteFill}
         importantForAccessibility={scannerOpen ? 'no-hide-descendants' : 'auto'}
       >
-        <View
-          pointerEvents="none"
-          style={[
-            styles.ambientCanvas,
-            { backgroundColor: colors.canvas, experimental_backgroundImage: colors.ambientGradient },
-          ]}
-        />
+        <GlassBackdropSource name="wallet-ambient" pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <View
+            style={[
+              styles.ambientCanvas,
+              { backgroundColor: colors.canvas, experimental_backgroundImage: colors.ambientGradient },
+            ]}
+          />
+        </GlassBackdropSource>
         {tabs.map(renderPage)}
       </GlassBackdropSource>
 
@@ -1060,7 +1059,7 @@ export default function HomeScreen() {
         >
           {tabs.map(({ id, label, icon, selectedIcon }, index) => {
             const selected = tabIndex === index
-            const color = selected && Platform.OS !== 'android' ? colors.link : colors.ink
+            const color = selected ? colors.link : colors.ink
             const text = t(label)
             return (
               <View
