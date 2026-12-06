@@ -139,6 +139,8 @@ export default function HomeScreen() {
 
   const [tabIndex, setTabIndex] = useState(0)
   const [languageOpen, setLanguageOpen] = useState(false)
+  const [languageSettled, setLanguageSettled] = useState(false)
+  const languageSettleTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [scannerOpen, setScannerOpen] = useState(false)
   const [mintInput, setMintInput] = useState('')
   const [scanLoading, setScanLoading] = useState(false)
@@ -184,9 +186,27 @@ export default function HomeScreen() {
 
   const toggleLanguage = () => {
     const next = !languageOpen
+    if (languageSettleTimer.current) {
+      clearTimeout(languageSettleTimer.current)
+      languageSettleTimer.current = null
+    }
     setLanguageOpen(next)
+    setLanguageSettled(false)
     languageProgress.set(withTiming(next ? 1 : 0, { duration: 220, easing: Easing.out(Easing.cubic) }))
+    if (next) {
+      languageSettleTimer.current = setTimeout(() => {
+        languageSettleTimer.current = null
+        setLanguageSettled(true)
+      }, 240)
+    }
   }
+
+  useEffect(
+    () => () => {
+      if (languageSettleTimer.current) clearTimeout(languageSettleTimer.current)
+    },
+    [],
+  )
 
   const selectLanguage = (index: number) => {
     const language = languages[index]
@@ -549,6 +569,7 @@ export default function HomeScreen() {
                       >
                         <LiquidSegmentedControl
                           sourceName="scan-language"
+                          refraction={languageSettled}
                           segments={languageSegments}
                           selectedIndex={languageIndex}
                           onSelect={selectLanguage}

@@ -346,9 +346,16 @@ type SegmentedControlProps = {
   selectedIndex: number
   onSelect: (index: number) => void
   sourceName?: string
+  refraction?: boolean
 }
 
-export function LiquidSegmentedControl({ segments, selectedIndex, onSelect, sourceName }: SegmentedControlProps) {
+export function LiquidSegmentedControl({
+  segments,
+  selectedIndex,
+  onSelect,
+  sourceName,
+  refraction = true,
+}: SegmentedControlProps) {
   const { colors: themeColors } = useAppTheme()
   const id = useId()
   const backdropName = sourceName ?? `segments-${id}`
@@ -384,6 +391,7 @@ export function LiquidSegmentedControl({ segments, selectedIndex, onSelect, sour
         <AndroidGlassTabs
           backdropSource={backdropName}
           {...themeColors.segmentedGlass}
+          refraction={refraction}
           selectedIndex={selectedIndex}
           onTabSelected={(index) => {
             if (!android) confirmHaptic()

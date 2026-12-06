@@ -876,7 +876,11 @@ internal object GlassSources {`,
       [
         '      val found = GlassSources.find(name) ?: return null\n',
         `      val found = GlassSources.find(name) ?: return null
-      if (name == "camera" && (!found.hasCameraFrame || view.windowToken != found.windowToken)) return null
+      if (name == "camera") {
+        if (!found.hasCameraFrame || view.windowToken != found.windowToken) return null
+      } else if (found.captureNode?.hasDisplayList() != true) {
+        return null
+      }
 `,
       ],
     ],

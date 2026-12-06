@@ -58,27 +58,26 @@ jobs:
 
       - name: Rename signed APK
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.8.0.apk
-          ls -lh scanguard-seeker-v1.8.0.apk
+          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.8.1.apk
+          ls -lh scanguard-seeker-v1.8.1.apk
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: scanguard-seeker-v1.8.0-apk
-          path: scanguard-seeker-v1.8.0.apk
+          name: scanguard-seeker-v1.8.1-apk
+          path: scanguard-seeker-v1.8.1.apk
 
-      - name: Publish APK to GitHub Release (v1.8.0)
+      - name: Publish APK to GitHub Release (v1.8.1)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.8.0
-          name: ScanGuard Mobile v1.8.0 (Silky GestureDetector Cards + Zero-Glitch Dock + Smooth Telegram Theme Reveal APK)
+          tag_name: v1.8.1
+          name: ScanGuard Mobile v1.8.1 (Zero-Gray-Arch Language Drawer + Silky GestureDetector Cards + Zero-Glitch Dock APK)
           body: |
             Installable native Android APK for **ScanGuard** (Long Tail: Seeker Mobile Apps with CoinGecko Data).
             - Built from official `npx solana-mobile@latest create` (`expo-web3js-minimal`)
-            - **Native GestureDetector Card Press/Drag vs ScrollView Arbitration**: rebuilt `LiquidSurfaceButton` on UI-thread `react-native-gesture-handler` (`holdPan` 130ms + `horizPan` + `tap`), eliminating premature bounce-back when holding/dragging cards while keeping vertical page scrolling effortless and locking the 148x148 fingertip specular glow to exact local coordinates at 120fps
-            - **Zero-Glitch Bottom Dock**: added `BackdropRecording.active` guard so nested `LiquidSegmentedControl` (`AndroidGlassTabs`) scrolling behind the bottom Dock never nests a GPU `RenderNode+RuntimeShader` inside `GlassBackdropSource("screen")`, eliminating black arc/outline artifacts completely
-            - **Zero-Snap 740ms GPU PixelCopy Circular Theme Reveal**: full-window hardware `PixelCopy` preserves every floating glass border and shadow with zero premature snapping before the circular wave arrives, plus a 2-layer liquid-glass caustic rim along the moving wave boundary
-            - **Smooth 30–60 FPS Live Camera AGSL Liquid Glass + iOS 26 Proximity Specular Spillover + Full 5-Language Scan Verdict Localization**
+            - **Zero-Gray-Arch Language Drawer**: fixed `lensMirror` sampling clipped-out bottom pixels during the 220ms height slide by pausing rim refraction until settled + requiring `captureNode.hasDisplayList() == true` across all backdrop sources
+            - **Native GestureDetector Card Press/Drag vs ScrollView Arbitration**: UI-thread `react-native-gesture-handler` (`holdPan` 130ms + `horizPan` + `tap`), zero premature bounce-back, 120fps fingertip specular glow
+            - **Zero-Glitch Bottom Dock + 740ms Zero-Snap GPU PixelCopy Theme Reveal + 30–60 FPS Live Camera AGSL Liquid Glass + iOS 26 Proximity Specular Spillover + Full 5-Language Scan Verdict Localization**
             - Zero API keys bundled in APK (routes CoinGecko Analyst calls through server-side proxy)
             - Data by CoinGecko API
-          files: scanguard-seeker-v1.8.0.apk
+          files: scanguard-seeker-v1.8.1.apk
