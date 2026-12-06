@@ -147,7 +147,11 @@ export function QrScannerModal({ onClose, onMintScanned }: QrScannerModalProps) 
       accessibilityViewIsModal
       collapsable={false}
       style={[styles.root, overlay]}
-      onLayout={({ nativeEvent: { layout } }) => setViewport({ width: layout.width, height: layout.height })}
+      onLayout={({ nativeEvent: { layout } }) => {
+        if (Math.abs(layout.width - width) > 1 || Math.abs(layout.height - height) > 1) {
+          setViewport({ width: layout.width, height: layout.height })
+        }
+      }}
     >
       <StatusBar style="light" />
       <NavigationBar style="light" />
@@ -178,12 +182,20 @@ export function QrScannerModal({ onClose, onMintScanned }: QrScannerModalProps) 
         cornerRadius={999}
         style={[styles.header, { top, left: hudLeft, width: hudWidth - closeSize - hudGap }]}
       >
-        <Text accessibilityRole="header" style={styles.title} maxFontSizeMultiplier={1.35}>
-          {t('camera.title')}
-        </Text>
-        <Text style={styles.subtitle} maxFontSizeMultiplier={1.3}>
-          {t('camera.subtitle')}
-        </Text>
+        <View style={styles.headerCopy}>
+          <Text
+            accessibilityRole="header"
+            style={styles.title}
+            numberOfLines={1}
+            ellipsizeMode="tail"
+            maxFontSizeMultiplier={1.25}
+          >
+            {t('camera.title')}
+          </Text>
+          <Text style={styles.subtitle} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={1.2}>
+            {t('camera.subtitle')}
+          </Text>
+        </View>
       </AndroidGlassView>
 
       <AndroidGlassView
@@ -260,19 +272,23 @@ export function QrScannerModal({ onClose, onMintScanned }: QrScannerModalProps) 
               { left: hudLeft + torchSize + hudGap, width: hudWidth - torchSize - hudGap, bottom },
             ]}
           >
-            <Ionicons
-              name={errorKey ? 'alert-circle-outline' : 'scan-outline'}
-              size={20}
-              color={errorKey ? amberLight : mintLight}
-              style={styles.iconShadow}
-            />
-            <Text
-              style={[styles.hint, errorKey && styles.error]}
-              accessibilityLiveRegion="polite"
-              maxFontSizeMultiplier={1.4}
-            >
-              {t(errorKey ?? (cameraReady ? 'camera.align' : 'camera.starting'))}
-            </Text>
+            <View style={styles.instructionInner}>
+              <Ionicons
+                name={errorKey ? 'alert-circle-outline' : 'scan-outline'}
+                size={20}
+                color={errorKey ? amberLight : mintLight}
+                style={styles.iconShadow}
+              />
+              <Text
+                style={[styles.hint, errorKey && styles.error]}
+                numberOfLines={2}
+                ellipsizeMode="tail"
+                accessibilityLiveRegion="polite"
+                maxFontSizeMultiplier={1.3}
+              >
+                {t(errorKey ?? (cameraReady ? 'camera.align' : 'camera.starting'))}
+              </Text>
+            </View>
           </AndroidGlassView>
         </>
       ) : (
@@ -316,25 +332,32 @@ const styles = StyleSheet.create({
   },
   header: {
     position: 'absolute',
-    minHeight: 54,
+    height: 56,
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  headerCopy: {
+    width: '100%',
     justifyContent: 'center',
     gap: 2,
-    paddingHorizontal: 16,
-    paddingVertical: 7,
   },
   title: {
+    width: '100%',
     color: '#FFFFFF',
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '800',
     letterSpacing: -0.25,
+    includeFontPadding: false,
     textShadowColor: 'rgba(0,0,0,0.45)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 3,
   },
   subtitle: {
+    width: '100%',
     color: '#F0F6FB',
     fontSize: 12,
-    lineHeight: 16,
+    lineHeight: 15,
+    includeFontPadding: false,
     textShadowColor: 'rgba(0,0,0,0.42)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 3,
@@ -390,12 +413,16 @@ const styles = StyleSheet.create({
   instruction: {
     position: 'absolute',
     minHeight: torchSize,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  instructionInner: {
+    width: '100%',
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
   },
   hint: {
     flexShrink: 1,
