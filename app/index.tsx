@@ -213,17 +213,35 @@ export default function HomeScreen() {
     if (language) setLocale(language.id)
   }
 
+  const themeSwitchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
   const selectThemeFromCard = (index: number) => {
     const nextPref = themePreferences[index]
     if (!nextPref) return
-    if (themeCardRef.current?.measureInWindow) {
-      themeCardRef.current.measureInWindow((x, y, w, h) => {
-        setPreference(nextPref, { x: x + w * ((index + 0.5) / themePreferences.length), y: y + h * 0.65 })
-      })
-    } else {
-      setPreference(nextPref)
+    if (themeSwitchTimer.current) {
+      clearTimeout(themeSwitchTimer.current)
+      themeSwitchTimer.current = null
     }
+    // Let the native Appearance droplet finish settling onto the chosen tab (~110ms)
+    // before GPU PixelCopy snapshots the window so the button never freezes mid-press.
+    themeSwitchTimer.current = setTimeout(() => {
+      themeSwitchTimer.current = null
+      if (themeCardRef.current?.measureInWindow) {
+        themeCardRef.current.measureInWindow((x, y, w, h) => {
+          setPreference(nextPref, { x: x + w * ((index + 0.5) / themePreferences.length), y: y + h * 0.65 })
+        })
+      } else {
+        setPreference(nextPref)
+      }
+    }, 110)
   }
+
+  useEffect(
+    () => () => {
+      if (themeSwitchTimer.current) clearTimeout(themeSwitchTimer.current)
+    },
+    [],
+  )
 
   const refreshTrending = useCallback(() => {
     fetchTrendingTokens()

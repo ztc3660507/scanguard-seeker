@@ -220,8 +220,59 @@ const patches = [
       }`,
       ],
       [
-        '  private fun select(index: Int) {\n    val target',
-        '  private fun select(index: Int) {\n    vibrateTactile(26L, 255)\n    val target',
+        `  var tabsCount: Int = 0
+    set(value) {
+      field = value.coerceAtLeast(0)
+      snapToSelection()
+    }`,
+        `  var tabsCount: Int = 0
+    set(value) {
+      val next = value.coerceAtLeast(0)
+      if (field == next) return
+      field = next
+      snapToSelection()
+    }`,
+      ],
+      [
+        `    if (releasePending && abs(value.value - value.target) < 0.025f * range) {
+      releasePending = false
+      pressProgress.target = 0f
+      scaleXSpring.target = 1f
+      scaleYSpring.target = 1f
+    }`,
+        `    if (gesture == Gesture.None && !releasePending && (pressProgress.target > 0f || scaleXSpring.target > 1.01f)) {
+      releasePending = true
+    }
+    if (releasePending && abs(value.value - value.target) < 0.05f * range) {
+      releasePending = false
+      pressProgress.target = 0f
+      scaleXSpring.target = 1f
+      scaleYSpring.target = 1f
+    }`,
+      ],
+      [
+        `  private fun select(index: Int) {
+    val target = index.coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
+    if (target != currentIndex) {
+      currentIndex = target
+      onTabSelected(mapOf("index" to target))
+    }
+    animateToValue(target.toFloat())
+  }`,
+        `  private fun select(index: Int) {
+    vibrateTactile(26L, 255)
+    val target = index.coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
+    if (target != currentIndex) {
+      currentIndex = target
+      onTabSelected(mapOf("index" to target))
+    }
+    if (gesture == Gesture.Droplet || gesture == Gesture.Scrub) {
+      moveToValue(target.toFloat())
+      release()
+    } else {
+      animateToValue(target.toFloat())
+    }
+  }`,
       ],
       [
         `    val under: ((Canvas) -> Unit)? =

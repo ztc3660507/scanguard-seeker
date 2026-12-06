@@ -75,7 +75,7 @@ jobs:
           body: |
             Installable native Android APK for **ScanGuard** (Long Tail: Seeker Mobile Apps with CoinGecko Data).
             - Built from official `npx solana-mobile@latest create` (`expo-web3js-minimal`)
-            - **Zero-Gray-Arch Language Drawer**: fixed `lensMirror` sampling clipped-out bottom pixels during the 220ms height slide by pausing rim refraction until settled + requiring `captureNode.hasDisplayList() == true` across all backdrop sources
+            - **Zero-Gray-Arch Language Drawer + Zero-Stuck Wallet Appearance Switcher**: fixed `lensMirror` sampling clipped-out bottom pixels during the 220ms height slide by pausing rim refraction until settled + requiring `captureNode.hasDisplayList() == true`; fixed `AndroidGlassTabs` `tabsCount` prop re-render clobbering and added droplet release failsafe + 110ms settle before `PixelCopy` so the Wallet Appearance slider never freezes mid-press during Light/Dark switches
             - **Native GestureDetector Card Press/Drag vs ScrollView Arbitration**: UI-thread `react-native-gesture-handler` (`holdPan` 130ms + `horizPan` + `tap`), zero premature bounce-back, 120fps fingertip specular glow
             - **Zero-Glitch Bottom Dock + 740ms Zero-Snap GPU PixelCopy Theme Reveal + 30–60 FPS Live Camera AGSL Liquid Glass + iOS 26 Proximity Specular Spillover + Full 5-Language Scan Verdict Localization**
             - Zero API keys bundled in APK (routes CoinGecko Analyst calls through server-side proxy)
