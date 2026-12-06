@@ -882,12 +882,9 @@ export default function HomeScreen() {
                           color={isDark ? '#FCD34D' : colors.blue}
                         />
                       </View>
-                      <View style={styles.rowDetails}>
-                        <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.ink }]}>
-                          {t('theme.title')}
-                        </Text>
-                        <Text style={[styles.meta, { color: colors.muted }]}>{t('theme.description')}</Text>
-                      </View>
+                      <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.ink }]}>
+                        {t('theme.title')}
+                      </Text>
                     </View>
                     <LiquidSegmentedControl
                       sourceName="wallet-theme"
@@ -1300,8 +1297,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     gap: dockGap,
+    overflow: 'visible',
   },
-  tabBar: { height: dockSize, borderRadius: 999 },
+  tabBar: { height: dockSize, borderRadius: 999, overflow: 'visible' },
   scanOrb: { width: dockSize, height: dockSize, alignItems: 'center', justifyContent: 'center' },
   tab: { alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center', gap: 2 },
   tabLabel: { fontSize: 11, fontWeight: '700', includeFontPadding: false },

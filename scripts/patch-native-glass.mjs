@@ -243,12 +243,26 @@ const patches = [
         }`,
       ],
       [
+        `    try {
+      applyBackdrop() // the bar's highlight follows the droplet
+    } catch (t: Throwable) {
+      Log.w(TAG, "bar frame failed", t)
+    }`,
+        `    try {
+      applyBackdrop() // the bar's highlight follows the droplet
+    } catch (t: Throwable) {
+      Log.w(TAG, "bar frame failed", t)
+    }
+    GlassProximity.emit(this, dropletCenterX(), height / 2f, pressProgress.value)`,
+      ],
+      [
         `  override fun onDetachedFromWindow() {
     loop.stop()
     super.onDetachedFromWindow()
   }`,
         `  override fun onDetachedFromWindow() {
     loop.stop()
+    GlassProximity.clear(this)
     gesture = Gesture.None
     lastHoveredIndex = -1
     trackVelocity = false
@@ -347,12 +361,113 @@ import android.view.HapticFeedbackConstants
       outlineSpotShadowColor = 0x33000000
     }`,
         `    // iOS draws a soft shadow under floating glass capsules (regular and clear).
-    elevation = if (labEffect == null) (if (glassEffectStyle == GlassEffectStyle.REGULAR) 6f else 4f) * density else 0f
+    elevation = if (labEffect == null) (if (glassEffectStyle == GlassEffectStyle.REGULAR) 6f else 3f) * density else 0f
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-      val shadow = if (glassEffectStyle == GlassEffectStyle.REGULAR) 0x33000000 else 0x22000000
+      val shadow = if (glassEffectStyle == GlassEffectStyle.REGULAR) 0x33000000 else 0x18000000
       outlineAmbientShadowColor = shadow
       outlineSpotShadowColor = shadow
     }`,
+      ],
+      [
+        `  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    sourceBackdrop.attach()
+  }`,
+        `  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    sourceBackdrop.attach()
+    GlassProximity.register(this)
+  }`,
+      ],
+      [
+        `    try {
+      applyBackdrop()
+    } catch (t: Throwable) {
+      Log.w(TAG, "press frame failed", t)
+    }
+  }`,
+        `    try {
+      applyBackdrop()
+    } catch (t: Throwable) {
+      Log.w(TAG, "press frame failed", t)
+    }
+    GlassProximity.emit(this, press.touchX, press.touchY, press.progress)
+  }
+
+  private var spillSource: AndroidGlassView? = null
+  private var spillProgress = 0f
+  private var spillX = 0f
+  private var spillY = 0f
+
+  internal fun setProximityLight(source: AndroidGlassView, progress: Float, localX: Float, localY: Float) {
+    if (spillSource === source &&
+      abs(spillProgress - progress) < 0.005f &&
+      abs(spillX - localX) < 1f &&
+      abs(spillY - localY) < 1f
+    ) {
+      return
+    }
+    spillSource = source
+    spillProgress = progress
+    spillX = localX
+    spillY = localY
+    if (width > 0 && height > 0) {
+      try {
+        applyBackdrop()
+      } catch (_: Throwable) {
+      }
+    }
+  }
+
+  internal fun clearProximityLight(source: AndroidGlassView) {
+    if (spillSource !== source) return
+    spillSource = null
+    if (spillProgress <= 0f) return
+    spillProgress = 0f
+    if (width > 0 && height > 0) {
+      try {
+        applyBackdrop()
+      } catch (_: Throwable) {
+      }
+    }
+  }`,
+      ],
+      [
+        `  private fun resetPress() {
+    press.stop()
+    translationX = 0f`,
+        `  private fun resetPress() {
+    press.stop()
+    GlassProximity.clear(this)
+    translationX = 0f`,
+      ],
+      [
+        `  override fun onDetachedFromWindow() {
+    press.stop()
+    sourceBackdrop.detach()
+    super.onDetachedFromWindow()
+  }`,
+        `  override fun onDetachedFromWindow() {
+    press.stop()
+    GlassProximity.unregister(this)
+    spillSource = null
+    spillProgress = 0f
+    sourceBackdrop.detach()
+    super.onDetachedFromWindow()
+  }`,
+      ],
+      [
+        `    press = highlightProgress,
+    touchX = highlightX,
+    touchY = highlightY,
+  )`,
+        `    press = highlightProgress,
+    touchX = highlightX,
+    touchY = highlightY,
+    spill = spillProgress,
+    spillX = spillX,
+    spillY = spillY,
+  )`,
       ],
       [
         `"dispersion" to 0.0003f, "bendSplit" to 0.15f, "edgeHighlight" to 1.5f,
@@ -361,6 +476,86 @@ import android.view.HapticFeedbackConstants
         `"dispersion" to 0.0003f, "bendSplit" to 0.15f, "edgeHighlight" to 1.75f,
       "rimStrength" to 0.06f, "fresnelAmount" to 0.24f, "gain" to 1.03f, "lift" to 0.05f,
       "maskSharpness" to 100f, "ringWidth" to 0.018f, "ringStrength" to 0.22f,`,
+      ],
+    ],
+  ],
+  [
+    `${glass}/BackdropEffects.kt`,
+    [
+      [
+        `  val touchX: Float = 0f,
+  val touchY: Float = 0f,
+  /** Where the glass's top-left is inside the effect's node (the capture path's sampling margin). */`,
+        `  val touchX: Float = 0f,
+  val touchY: Float = 0f,
+  /** Proximity illumination spilled from an adjacent pressed glass view. */
+  val spill: Float = 0f,
+  val spillX: Float = 0f,
+  val spillY: Float = 0f,
+  /** Where the glass's top-left is inside the effect's node (the capture path's sampling margin). */`,
+      ],
+      [
+        `    if (source.contains("uniform float2 origin")) shader.setFloatUniform("origin", p.origin, p.origin)`,
+        `    if (source.contains("uniform float2 origin")) shader.setFloatUniform("origin", p.origin, p.origin)
+    if (source.contains("uniform float2 spillPos")) shader.setFloatUniform("spillPos", p.spillX, p.spillY)`,
+      ],
+      [
+        `        "press" -> p.press
+        else ->`,
+        `        "press" -> p.press
+        "spill" -> p.spill
+        else ->`,
+      ],
+    ],
+  ],
+  [
+    `${glass}/LiquidGlassShader.kt`,
+    [
+      [
+        `    // Pressable glass: 0..1 press progress and the finger position in view pixels.
+    uniform float press;
+    uniform float2 touch;`,
+        `    // Pressable glass: 0..1 press progress and the finger position in view pixels.
+    uniform float press;
+    uniform float2 touch;
+    // Proximity illumination from an adjacent pressed glass capsule.
+    uniform float spill;
+    uniform float2 spillPos;`,
+      ],
+      [
+        `        if (press > 0.0) {
+          float glowRadius = min(size.x, size.y) * 1.5;
+          float glow = smoothstep(glowRadius, glowRadius * 0.5, distance(coord - origin, clamp(touch, float2(0.0), size)));
+          innerLit += press * (0.08 + 0.15 * glow);
+        }`,
+        `        if (press > 0.0) {
+          float glowRadius = min(size.x, size.y) * 1.5;
+          float glow = smoothstep(glowRadius, glowRadius * 0.5, distance(coord - origin, clamp(touch, float2(0.0), size)));
+          innerLit += press * (0.08 + 0.15 * glow);
+        }
+        if (spill > 0.0) {
+          float spillRadius = max(size.y * 2.5, 160.0);
+          float spillGlow = 1.0 - smoothstep(size.y * 0.25, spillRadius, distance(coord - origin, spillPos));
+          innerLit += spill * (0.18 * spillGlow * spillGlow);
+        }`,
+      ],
+      [
+        `      if (press > 0.0) {
+        float glowRadius = min(size.x, size.y) * 1.5;
+        float glow = smoothstep(glowRadius, glowRadius * 0.5, distance(coord - origin, clamp(touch, float2(0.0), size)));
+        lit += press * (0.08 + 0.15 * glow) * glassCoverage;
+      }`,
+        `      if (press > 0.0) {
+        float glowRadius = min(size.x, size.y) * 1.5;
+        float glow = smoothstep(glowRadius, glowRadius * 0.5, distance(coord - origin, clamp(touch, float2(0.0), size)));
+        lit += press * (0.08 + 0.15 * glow) * glassCoverage;
+      }
+      if (spill > 0.0) {
+        float spillRadius = max(size.y * 2.5, 160.0);
+        float spillFalloff = 1.0 - smoothstep(size.y * 0.25, spillRadius, distance(coord - origin, spillPos));
+        float spillRim = spillFalloff * spillFalloff * (0.40 + 1.45 * ring + 0.95 * fresnel);
+        lit += spill * (0.14 * spillFalloff + 0.24 * spillRim) * glassCoverage;
+      }`,
       ],
     ],
   ],
@@ -919,6 +1114,7 @@ const plan = patches.map(planPatch)
 const extraFiles = [
   ['GlassCameraFrames.kt', new URL(`../node_modules/${camera}/analyzers/GlassCameraFrames.kt`, import.meta.url)],
   ['ThemeRevealOverlay.kt', new URL(`../node_modules/${glass}/ThemeRevealOverlay.kt`, import.meta.url)],
+  ['GlassProximity.kt', new URL(`../node_modules/${glass}/GlassProximity.kt`, import.meta.url)],
 ]
 for (const { path, file, changed, content } of plan) {
   if (changed) writeFileSync(file, content)

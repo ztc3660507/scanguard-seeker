@@ -1,4 +1,4 @@
-import { type ComponentProps, useId, useRef } from 'react'
+import { type ComponentProps, type ComponentRef, useId, useRef } from 'react'
 import {
   ActivityIndicator,
   Platform,
@@ -73,8 +73,11 @@ export function LiquidSurfaceButton({
 }: LiquidSurfaceButtonProps) {
   const { colors: themeColors } = useAppTheme()
   const reducedMotion = useReducedMotion()
-  const origin = useRef<{ pageX: number; pageY: number; localX: number; localY: number } | null>(null)
+  const buttonRef = useRef<ComponentRef<typeof View>>(null)
+  const boxOrigin = useRef<{ x: number; y: number } | null>(null)
+  const origin = useRef<{ pageX: number; pageY: number } | null>(null)
   const press = useSharedValue(0)
+  const glowReady = useSharedValue(0)
   const leanX = useSharedValue(0)
   const leanY = useSharedValue(0)
   const glowX = useSharedValue(0)
@@ -94,33 +97,68 @@ export function LiquidSurfaceButton({
     }
   })
   const glow = useAnimatedStyle(() => ({
-    opacity: Math.max(0, Math.min(1, press.get())),
-    transform: [{ translateX: glowX.get() - 52 }, { translateY: glowY.get() - 52 }],
+    opacity: Math.max(0, Math.min(1, press.get())) * glowReady.get(),
+    transform: [{ translateX: glowX.get() - 74 }, { translateY: glowY.get() - 74 }],
   }))
+
+  const syncBoxAndGlow = (pageX: number, pageY: number, resetStale: boolean) => {
+    if (resetStale) {
+      boxOrigin.current = null
+      glowReady.set(0)
+    } else if (boxOrigin.current) {
+      const tx = leanX.get() * 4.6
+      const ty = leanY.get() * 2.8
+      glowX.set(pageX - boxOrigin.current.x - tx)
+      glowY.set(pageY - boxOrigin.current.y - ty)
+      glowReady.set(1)
+    }
+    buttonRef.current?.measureInWindow((wx, wy) => {
+      const tx = leanX.get() * 4.6
+      const ty = leanY.get() * 2.8
+      const baseX = wx - tx
+      const baseY = wy - ty
+      boxOrigin.current = { x: baseX, y: baseY }
+      glowX.set(pageX - baseX - tx)
+      glowY.set(pageY - baseY - ty)
+      glowReady.set(1)
+    })
+  }
 
   return (
     <AnimatedPressable
+      ref={buttonRef}
       accessibilityRole="button"
       {...props}
       cancelable
       disabled={disabled}
+      onTouchStart={({ nativeEvent }) => {
+        const { pageX, pageY } = nativeEvent
+        origin.current = { pageX, pageY }
+        syncBoxAndGlow(pageX, pageY, true)
+      }}
       onPressIn={({ nativeEvent }) => {
-        const { locationX, locationY, pageX, pageY } = nativeEvent
-        origin.current = { localX: locationX, localY: locationY, pageX, pageY }
-        glowX.set(locationX)
-        glowY.set(locationY)
+        const { pageX, pageY } = nativeEvent
+        origin.current = { pageX, pageY }
+        syncBoxAndGlow(pageX, pageY, false)
         press.set(withSpring(1, liquidSpring))
         pressHaptic()
       }}
       onTouchMove={({ nativeEvent }) => {
         const start = origin.current
         if (!start || nativeEvent.touches.length !== 1) return
-        const dx = nativeEvent.pageX - start.pageX
-        const dy = nativeEvent.pageY - start.pageY
-        leanX.set(Math.tanh(dx / 29))
-        leanY.set(Math.tanh(dy / 27))
-        glowX.set(start.localX + dx)
-        glowY.set(start.localY + dy)
+        const { pageX, pageY } = nativeEvent
+        const dx = pageX - start.pageX
+        const dy = pageY - start.pageY
+        const nextLeanX = Math.tanh(dx / 29)
+        const nextLeanY = Math.tanh(dy / 27)
+        leanX.set(nextLeanX)
+        leanY.set(nextLeanY)
+        const box = boxOrigin.current
+        if (box) {
+          glowX.set(pageX - box.x - nextLeanX * 4.6)
+          glowY.set(pageY - box.y - nextLeanY * 2.8)
+          glowReady.set(1)
+        }
       }}
       onPressOut={() => {
         origin.current = null
@@ -336,8 +374,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     left: 0,
-    width: 104,
-    height: 104,
+    width: 148,
+    height: 148,
   },
   row: { paddingHorizontal: 10 },
   pill: {

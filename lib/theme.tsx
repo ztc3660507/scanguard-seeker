@@ -132,7 +132,8 @@ export const lightPalette: AppPalette = {
   surfaceBg: 'rgba(250,253,255,0.74)',
   surfaceTopBorder: 'rgba(255,255,255,0.9)',
   sheenGradient: 'linear-gradient(165deg, rgba(255,255,255,0.19), rgba(255,255,255,0) 55%)',
-  fingerGlowGradient: 'radial-gradient(circle closest-side, rgba(255,255,255,0.28), transparent)',
+  fingerGlowGradient:
+    'radial-gradient(circle closest-side, rgba(255,255,255,0.32), rgba(255,255,255,0.09) 56%, transparent)',
   attributionBg: 'rgba(234,245,255,0.72)',
   attributionShadow: '0 2px 7px rgba(39,62,104,0.08)',
   segmentSurfaceBg: '#F8FBFF',
@@ -220,7 +221,8 @@ export const darkPalette: AppPalette = {
   surfaceBg: 'rgba(28,34,48,0.78)',
   surfaceTopBorder: 'rgba(255,255,255,0.18)',
   sheenGradient: 'linear-gradient(165deg, rgba(255,255,255,0.14), rgba(255,255,255,0) 58%)',
-  fingerGlowGradient: 'radial-gradient(circle closest-side, rgba(160,215,255,0.28), transparent)',
+  fingerGlowGradient:
+    'radial-gradient(circle closest-side, rgba(185,222,255,0.24), rgba(145,198,255,0.07) 56%, transparent)',
   attributionBg: 'rgba(42,68,108,0.42)',
   attributionShadow: '0 4px 12px rgba(0,0,0,0.34)',
   segmentSurfaceBg: '#131722',
