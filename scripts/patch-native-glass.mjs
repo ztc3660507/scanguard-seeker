@@ -8,7 +8,6 @@ const patches = [
   [
     `${glass}/AndroidGlassTabs.kt`,
     [
-      ['import android.os.Build\n', 'import android.os.Build\nimport android.os.SystemClock\n'],
       ['import kotlin.math.roundToInt\n', 'import kotlin.math.roundToInt\nimport kotlin.math.tanh\n'],
       [
         '  private val onTabSelected by EventDispatcher<Map<String, Any?>>()',
@@ -16,13 +15,12 @@ const patches = [
   protected override val handlesOwnPress: Boolean get() = true`,
       ],
       [
-        `  /** Release the droplet once it is close to its target (DampedDragAnimation.release). */`,
+        `  /** Release the droplet once it is close to its target (DampedDragAnimation.release). */
+  private var releasePending = false`,
         `  private val barOffsetX = Spring(dampingRatio = 0.48f, stiffness = 320f, threshold = 0.05f)
   private val barOffsetY = Spring(dampingRatio = 0.48f, stiffness = 320f, threshold = 0.05f)
   private val barStretchX = Spring(dampingRatio = 0.48f, stiffness = 320f, threshold = 0.0005f)
-  private val barStretchY = Spring(dampingRatio = 0.48f, stiffness = 320f, threshold = 0.0005f)
-
-  /** Release the droplet once it is close to its target (DampedDragAnimation.release). */`,
+  private val barStretchY = Spring(dampingRatio = 0.48f, stiffness = 320f, threshold = 0.0005f)`,
       ],
       [
         `  // LiquidBottomTabs' droplet surface: black (dark theme: white) 10% at rest, 3% while pressed.
@@ -81,15 +79,28 @@ const patches = [
     }
     animateToValue(target.toFloat())
   }`,
-        `  private var lastUserSelectMs = 0L
-  private var releasedAtMs = 0L
+        `  // A repeated Fabric prop can still describe the page before a native selection.
+  private var lastSelectedIndexProp: Int? = null
+  private val dispatchSelection = Runnable {
+    if (isAttachedToWindow) onTabSelected(mapOf("index" to currentIndex))
+  }
 
   internal fun settleImmediately() {
     if (gesture != Gesture.None) return
+    resetAnimation()
+    if (isAttachedToWindow && width > 0 && height > 0) {
+      try {
+        applyBackdrop()
+      } catch (t: Throwable) {
+        Log.w(TAG, "settling tab backdrop failed", t)
+      }
+    }
+  }
+
+  private fun resetAnimation() {
     loop.stop()
     GlassProximity.clear(this)
     trackVelocity = false
-    releasePending = false
     velocity.snapTo(0f)
     pressProgress.snapTo(0f)
     scaleXSpring.snapTo(1f)
@@ -100,24 +111,17 @@ const patches = [
     barStretchY.snapTo(0f)
     snapToSelection()
     updateBarTransform()
-    try {
-      applyBackdrop()
-    } catch (_: Throwable) {
-    }
-    invalidate()
   }
 
   fun setSelectedIndex(index: Int) {
-    val target = index.coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
+    if (index == lastSelectedIndexProp) return
+    lastSelectedIndexProp = index
+    val target = index.coerceIn(0, lastIndex.toInt())
     if (target == currentIndex) return
-    // Ignore stale JS prop bounce-backs from in-flight network renders right after a user tap/drag.
-    if (SystemClock.uptimeMillis() - lastUserSelectMs < 450L) return
+    removeCallbacks(dispatchSelection)
     currentIndex = target
-    if (width == 0 || gesture != Gesture.None) {
-      if (gesture == Gesture.None) snapToSelection()
-      return
-    }
-    animateToValue(target.toFloat())
+    if (gesture != Gesture.None) return
+    if (width == 0 || !isAttachedToWindow) snapToSelection() else moveToValue(target.toFloat())
   }`,
       ],
       [
@@ -126,14 +130,34 @@ const patches = [
     loop.start()
   }`,
         `  private fun release() {
-    releasePending = true
-    releasedAtMs = SystemClock.uptimeMillis()
+    pressProgress.target = 0f
+    scaleXSpring.target = 1f
+    scaleYSpring.target = 1f
     barOffsetX.target = 0f
     barOffsetY.target = 0f
     barStretchX.target = 0f
     barStretchY.target = 0f
     loop.start()
   }`,
+      ],
+      [
+        `    scaleYSpring.target = PRESSED_SCALE
+    releasePending = false
+    loop.start()`,
+        `    scaleYSpring.target = PRESSED_SCALE
+    loop.start()`,
+      ],
+      [
+        `  /** Press, move to [v], release on arrival: how a tap moves the droplet. */
+  private fun animateToValue(v: Float) {
+    press()
+    moveToValue(v)
+    release()
+  }
+
+  private fun snapToSelection() {`,
+        `  // Keep the velocity sample in sync with the position after a layout reset.
+  private fun snapToSelection() {`,
       ],
       [
         `    // LiquidBottomTabs: the bar swells by 16dp in width while the droplet is pressed.
@@ -150,20 +174,36 @@ const patches = [
         `    return releasePending || gesture != Gesture.None ||
       !(value.isAtRest && velocity.isAtRest && pressProgress.isAtRest &&
         scaleXSpring.isAtRest && scaleYSpring.isAtRest)`,
-        `    return releasePending ||
-      !(value.isAtRest && velocity.isAtRest && pressProgress.isAtRest &&
+        `    return !(value.isAtRest && velocity.isAtRest && pressProgress.isAtRest &&
         scaleXSpring.isAtRest && scaleYSpring.isAtRest && barOffsetX.isAtRest &&
         barOffsetY.isAtRest && barStretchX.isAtRest && barStretchY.isAtRest)`,
       ],
       [
         `  private var startValue = 0f
 
-  private val claim`,
+  private val claim = GestureClaim(this)
+
+  override fun onTouchEvent(event: MotionEvent): Boolean {
+    if (!isEnabled || tabsCount == 0) return false
+    claim.onEvent(event)`,
         `  private var startValue = 0f
   private var startLocalX = 0f
   private var lastHoveredIndex = -1
 
-  private val claim`,
+  private val claim = GestureClaim(this)
+
+  override fun onTouchEvent(event: MotionEvent): Boolean {
+    val action = event.actionMasked
+    if (action == MotionEvent.ACTION_CANCEL) {
+      if (gesture != Gesture.None) finishGesture()
+      claim.onEvent(event)
+      return true
+    }
+    if (!isEnabled || tabsCount == 0) {
+      cancelGesture()
+      return false
+    }
+    if (action != MotionEvent.ACTION_DOWN && gesture == Gesture.None) return false`,
       ],
       [
         `        startX = event.x
@@ -209,7 +249,9 @@ const patches = [
         if (wasMoving) moveToValue(currentIndex.toFloat())
         release()
       }`,
-        `        startX = event.rawX
+        `        cancelGesture()
+        claim.onEvent(event)
+        startX = event.rawX
         startY = event.rawY
         startLocalX = event.x
         startValue = value.value
@@ -217,11 +259,12 @@ const patches = [
         val onDroplet = abs(event.x - dropletCenterX()) <= half && event.y in padding..(height - padding)
         gesture = if (onDroplet) Gesture.Droplet else Gesture.Undecided
         lastHoveredIndex = (if (onDroplet) startValue else valueAt(startLocalX)).roundToInt()
-        press()
-        dragBar(0f, 0f, valueAt(startLocalX))
+        // A tap on a different tab leaves the selected droplet at rest until selection.
+        if (onDroplet) press()
         vibrateTactile(16L, 210)
       }
       MotionEvent.ACTION_MOVE -> {
+        claim.onEvent(event)
         val dx = event.rawX - startX
         val dy = event.rawY - startY
         var startedScrub = false
@@ -232,6 +275,7 @@ const patches = [
           } else if (abs(dx) > touchSlop && abs(dx) > abs(dy)) {
             gesture = Gesture.Scrub
             startedScrub = true
+            press()
           }
         }
         if (gesture == Gesture.Droplet || gesture == Gesture.Scrub) {
@@ -248,28 +292,18 @@ const patches = [
             lastHoveredIndex = hovered
             vibrateTactile(22L, 240)
           }
-        } else if (gesture == Gesture.Undecided) {
-          dragBar(dx, dy, rawValueAt(startLocalX + dx))
-          loop.start()
         }
       }
       MotionEvent.ACTION_UP -> {
-        when (gesture) {
-          Gesture.Droplet, Gesture.Scrub -> select(value.target.roundToInt())
-          Gesture.Undecided -> select(valueAt(startLocalX + event.rawX - startX).roundToInt())
-          else -> Unit
+        val target = when (gesture) {
+          Gesture.Droplet, Gesture.Scrub -> value.target.roundToInt()
+          Gesture.Undecided -> valueAt(startLocalX + event.rawX - startX).roundToInt()
+          else -> null
         }
-        gesture = Gesture.None
-        lastHoveredIndex = -1
-        release()
+        if (target == null) finishGesture() else select(target)
+        claim.onEvent(event)
       }
-      MotionEvent.ACTION_CANCEL -> {
-        val wasMoving = gesture == Gesture.Droplet || gesture == Gesture.Scrub
-        gesture = Gesture.None
-        lastHoveredIndex = -1
-        if (wasMoving) moveToValue(currentIndex.toFloat())
-        release()
-      }`,
+      MotionEvent.ACTION_POINTER_DOWN -> cancelGesture()`,
       ],
       [
         `  var tabsCount: Int = 0
@@ -281,38 +315,25 @@ const patches = [
     set(value) {
       val next = value.coerceAtLeast(0)
       if (field == next) return
+      val wasEmpty = field == 0
       field = next
-      snapToSelection()
+      if (wasEmpty) currentIndex = lastSelectedIndexProp ?: currentIndex
+      cancelGesture()
+      resetAnimation()
     }`,
       ],
       [
-        `    if (releasePending && abs(value.value - value.target) < 0.025f * range) {
-      releasePending = false
-      pressProgress.target = 0f
-      scaleXSpring.target = 1f
-      scaleYSpring.target = 1f
-    }`,
-        `    val nowMs = SystemClock.uptimeMillis()
-    if (gesture == Gesture.None && !releasePending && (pressProgress.target > 0f || scaleXSpring.target > 1.01f)) {
-      releasePending = true
-      releasedAtMs = nowMs
-    }
-    if (releasePending && (abs(value.value - value.target) < 0.06f * range || (releasedAtMs > 0L && nowMs - releasedAtMs > 260L))) {
+        `    velocity.step(seconds)
+
+    if (releasePending && abs(value.value - value.target) < 0.025f * range) {
       releasePending = false
       pressProgress.target = 0f
       scaleXSpring.target = 1f
       scaleYSpring.target = 1f
     }
-    if (gesture == Gesture.None && releasedAtMs > 0L && nowMs - releasedAtMs > 520L) {
-      pressProgress.snapTo(0f)
-      scaleXSpring.snapTo(1f)
-      scaleYSpring.snapTo(1f)
-      barOffsetX.snapTo(0f)
-      barOffsetY.snapTo(0f)
-      barStretchX.snapTo(0f)
-      barStretchY.snapTo(0f)
-      releasedAtMs = 0L
-    }`,
+    pressProgress.step(seconds)`,
+        `    velocity.step(seconds)
+    pressProgress.step(seconds)`,
       ],
       [
         `  private fun select(index: Int) {
@@ -324,19 +345,29 @@ const patches = [
     animateToValue(target.toFloat())
   }`,
         `  private fun select(index: Int) {
+    val target = index.coerceIn(0, lastIndex.toInt())
+    val changed = target != currentIndex
+    currentIndex = target
+    finishGesture()
+    if (changed) {
+      // Emit after Android finishes dispatching the touch through the view hierarchy.
+      removeCallbacks(dispatchSelection)
+      post(dispatchSelection)
+    }
     vibrateTactile(26L, 255)
-    val target = index.coerceIn(0, (tabsCount - 1).coerceAtLeast(0))
-    lastUserSelectMs = SystemClock.uptimeMillis()
-    if (target != currentIndex) {
-      currentIndex = target
-      onTabSelected(mapOf("index" to target))
-    }
-    if (gesture == Gesture.Droplet || gesture == Gesture.Scrub) {
-      moveToValue(target.toFloat())
-      release()
-    } else {
-      animateToValue(target.toFloat())
-    }
+  }
+
+  private fun finishGesture() {
+    gesture = Gesture.None
+    lastHoveredIndex = -1
+    moveToValue(currentIndex.toFloat())
+    release()
+  }
+
+  private fun cancelGesture() {
+    if (gesture == Gesture.None) return
+    finishGesture()
+    claim.cancel()
   }`,
       ],
       [
@@ -353,7 +384,7 @@ const patches = [
       ],
       [
         '  private val clipPath = Path()',
-        '  private val clipPath = Path()\n  private val barClipPath = Path()\n  private val dropletFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)',
+        '  private val clipPath = Path()\n  private val dropletFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)',
       ],
       ['(stretch * 0.75f).coerceIn(-0.2f, 0.2f)', '(stretch * 0.6f).coerceIn(-0.16f, 0.16f)'],
       [
@@ -362,14 +393,8 @@ const patches = [
           drawAccentCopy(c, cx, cy, progress)
         }`,
         `        { c ->
+          // Sample the shared backdrop once. The bar has already drawn its own effect.
           sourceBackdrop.draw(c)
-          val barSave = c.save()
-          barClipPath.reset()
-          val barRadius = height / 2f
-          barClipPath.addRoundRect(0f, 0f, width.toFloat(), height.toFloat(), barRadius, barRadius, Path.Direction.CW)
-          c.clipPath(barClipPath)
-          drawProcessedBackdrop(c)
-          c.restoreToCount(barSave)
           drawAccentCopy(c, cx, cy, progress)
         }`,
       ],
@@ -387,35 +412,115 @@ const patches = [
     GlassProximity.emit(this, dropletCenterX(), height / 2f, pressProgress.value)`,
       ],
       [
+        `    super.onSizeChanged(w, h, oldw, oldh)
+    snapToSelection()
+  }`,
+        `    if (w == 0 || h == 0) {
+      cancelGesture()
+      resetAnimation()
+    } else if (gesture == Gesture.None) {
+      resetAnimation()
+    } else if (oldw > 0) {
+      startLocalX *= w.toFloat() / oldw
+    }
+    super.onSizeChanged(w, h, oldw, oldh)
+  }
+
+  override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+    super.onWindowFocusChanged(hasWindowFocus)
+    if (!hasWindowFocus) {
+      cancelGesture()
+      settleImmediately()
+    }
+  }`,
+      ],
+      [
         `  override fun onDetachedFromWindow() {
     loop.stop()
     super.onDetachedFromWindow()
   }`,
         `  override fun onDetachedFromWindow() {
-    loop.stop()
-    GlassProximity.clear(this)
-    gesture = Gesture.None
-    lastHoveredIndex = -1
-    trackVelocity = false
-    releasePending = false
-    velocity.snapTo(0f)
-    pressProgress.snapTo(0f)
-    scaleXSpring.snapTo(1f)
-    scaleYSpring.snapTo(1f)
-    barOffsetX.snapTo(0f)
-    barOffsetY.snapTo(0f)
-    barStretchX.snapTo(0f)
-    barStretchY.snapTo(0f)
-    snapToSelection()
-    updateBarTransform()
+    removeCallbacks(dispatchSelection)
+    cancelGesture()
+    lastSelectedIndexProp?.let { currentIndex = it }
+    resetAnimation()
     super.onDetachedFromWindow()
   }`,
       ],
     ],
   ],
   [
+    `${glass}/GestureClaim.kt`,
+    [
+      ['import android.view.MotionEvent\n', 'import android.os.SystemClock\nimport android.view.MotionEvent\n'],
+      [
+        `      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+        if (claimed) runCatching { NativeGestureUtil.notifyNativeGestureEnded(view, event) }
+        claimed = false
+      }
+    }
+  }
+}`,
+        `      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> end(event)
+    }
+  }
+
+  private fun end(event: MotionEvent) {
+    if (!claimed) return
+    claimed = false
+    runCatching { NativeGestureUtil.notifyNativeGestureEnded(view, event) }
+  }
+
+  fun cancel() {
+    if (!claimed) return
+    val now = SystemClock.uptimeMillis()
+    val event = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, startX, startY, 0)
+    try {
+      end(event)
+      view.parent?.requestDisallowInterceptTouchEvent(false)
+    } finally {
+      event.recycle()
+    }
+  }
+}`,
+      ],
+    ],
+  ],
+  [
+    'expo-android-glass-view/src/AndroidGlassTabs.android.tsx',
+    [
+      [
+        '        setOwnIndex(event.nativeEvent.index);',
+        '        if (selectedIndex == null) setOwnIndex(event.nativeEvent.index);',
+      ],
+    ],
+  ],
+  [
+    'expo-android-glass-view/build/AndroidGlassTabs.android.js',
+    [
+      [
+        '            setOwnIndex(event.nativeEvent.index);',
+        '            if (selectedIndex == null) setOwnIndex(event.nativeEvent.index);',
+      ],
+    ],
+  ],
+  [
     `${glass}/AndroidGlassView.kt`,
     [
+      [
+        `    if (width > 0 && reportedMode != null && mode != reportedMode) {
+      commit()
+      return
+    }
+    if (mode == BackdropMode.CAPTURE && !captureReady && width > 0) {`,
+        `    val nextMode = mode
+    if (width > 0 && reportedMode != null && nextMode != reportedMode) {
+      commit()
+      return
+    }
+    if (nextMode != BackdropMode.CAPTURE) return
+    if (!captureReady && width > 0) {`,
+      ],
       [
         'import android.content.Context\n',
         'import android.Manifest\nimport android.content.Context\nimport android.content.pm.PackageManager\n',
@@ -806,6 +911,11 @@ import android.view.ViewTreeObserver
       stopLiveRefresh()
       if (isAttachedToWindow) field?.let { GlassSources.unregister(it, this) }
       field = value
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        // The screen is sampled by several surfaces during a press. Rasterize its
+        // display list once into a shared layer for those sampling passes.
+        captureNode?.setUseCompositingLayer(value == "screen" && !BackdropApi.isSupported, null)
+      }
       if (isAttachedToWindow) {
         value?.let { GlassSources.register(it, this) }
         startLiveRefresh()
@@ -871,11 +981,11 @@ import android.view.ViewTreeObserver
   }
 
   private val scrollListener = ViewTreeObserver.OnScrollChangedListener {
-    sourceName?.let { GlassSources.sourceRedrawn(it) }
+    sourceName?.let { GlassSources.deferSourceRedrawn(it) }
   }
 
   private val layoutListener = ViewTreeObserver.OnGlobalLayoutListener {
-    if (sourceName != "camera") sourceName?.let { GlassSources.sourceRedrawn(it) }
+    if (sourceName != "camera") sourceName?.let { GlassSources.deferSourceRedrawn(it) }
   }
 
   init {
@@ -969,12 +1079,45 @@ internal object BackdropRecording {
 internal object GlassSources {`,
       ],
       [
+        `    canvas.restoreToCount(save)
+    sourceName?.let { GlassSources.sourceRedrawn(it) }`,
+        `    canvas.restoreToCount(save)
+    sourceName?.let { GlassSources.deferSourceRedrawn(it) }`,
+      ],
+      [
+        `    sources[name] = WeakReference(source)
+    sourceRedrawn(name)`,
+        `    sources[name] = WeakReference(source)
+    deferSourceRedrawn(name)`,
+      ],
+      [
+        `    if (sources[name]?.get() === source) sources.remove(name)
+    sourceRedrawn(name)`,
+        `    if (sources[name]?.get() !== source) return
+    sources.remove(name)
+    deferSourceRedrawn(name)`,
+      ],
+      [
         `  fun sourceRedrawn(name: String) {
     for ((watched, callback) in watchers.values.toList()) {
       if (watched == name) callback()
     }
   }`,
-        `  fun sourceRedrawn(name: String) {
+        `  private val pendingRedraws = LinkedHashSet<String>()
+
+  // Layout, scroll and recording can all describe the same update. Notify consumers once,
+  // at the next animation phase, outside Android's layout and display-list traversal.
+  fun deferSourceRedrawn(name: String) {
+    if (!pendingRedraws.add(name) || pendingRedraws.size != 1) return
+    Choreographer.getInstance().postFrameCallback {
+      val names = pendingRedraws.toList()
+      pendingRedraws.clear()
+      names.forEach(::sourceRedrawn)
+    }
+  }
+
+  // The camera has its own animation callback and publishes each new frame directly.
+  fun sourceRedrawn(name: String) {
     for ((watched, callback) in watchers.values.toList()) {
       if (watched == name) callback()
     }
@@ -988,6 +1131,21 @@ internal object GlassSources {`,
       [
         'internal class SourceBackdrop(\n  private val view: View,',
         'internal class SourceBackdrop(\n  internal val view: View,',
+      ],
+      [
+        `  var name: String? = null
+    set(value) {
+      field = value`,
+        `  var name: String? = null
+    set(value) {
+      if (field == value) return
+      field = value`,
+      ],
+      [
+        '    if (inUse() && source != null && moved()) view.invalidate()',
+        `    if (inUse() && !BackdropApi.isSupported &&
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && moved()
+    ) view.invalidate()`,
       ],
       [
         '      val found = GlassSources.find(name) ?: return null\n',

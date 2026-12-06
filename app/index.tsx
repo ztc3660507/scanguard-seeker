@@ -1,4 +1,4 @@
-import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react'
+import { type ComponentRef, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Keyboard,
@@ -133,6 +133,7 @@ export default function HomeScreen() {
   const screenGlass = colors.screenGlass
 
   const [tabIndex, setTabIndex] = useState(0)
+  const previousTabIndex = useRef(tabIndex)
   const [languageOpen, setLanguageOpen] = useState(false)
   const [scannerOpen, setScannerOpen] = useState(false)
   const [mintInput, setMintInput] = useState('')
@@ -428,11 +429,18 @@ export default function HomeScreen() {
   const dockRight = Math.max(24, insets.right + 18)
   const tabsWidth = Math.min(240, Math.max(0, width - dockLeft - dockRight - dockSize - dockGap))
 
-  const handleTabSelect = (index: number) => {
-    if (!tabs[index] || index === tabIndex) return
+  const handleTabSelect = useCallback((index: number) => {
+    if (!tabs[index]) return
+    if (index !== 0) revealScanOnLayout.current = false
     setTabIndex(index)
-    scrollView.current?.scrollTo({ y: 0, animated: false })
-  }
+  }, [])
+
+  useLayoutEffect(() => {
+    if (tabIndex === previousTabIndex.current) return
+    previousTabIndex.current = tabIndex
+    // Reset the shared scroll view after committing the destination page.
+    if (!revealScanOnLayout.current) scrollView.current?.scrollTo({ y: 0, animated: false })
+  }, [tabIndex])
 
   const handleBrandPress = () => {
     if (tab.id === 'scan') {

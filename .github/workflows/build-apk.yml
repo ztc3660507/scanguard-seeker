@@ -58,27 +58,27 @@ jobs:
 
       - name: Rename signed APK
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.9.0.apk
-          ls -lh scanguard-seeker-v1.9.0.apk
+          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.9.1.apk
+          ls -lh scanguard-seeker-v1.9.1.apk
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: scanguard-seeker-v1.9.0-apk
-          path: scanguard-seeker-v1.9.0.apk
+          name: scanguard-seeker-v1.9.1-apk
+          path: scanguard-seeker-v1.9.1.apk
 
-      - name: Publish APK to GitHub Release (v1.9.0)
+      - name: Publish APK to GitHub Release (v1.9.1)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.9.0
-          name: ScanGuard Mobile v1.9.0 (Instant Tab Switch + Zero-Stuck Wallet Theme Switch + Transparent Language Pill APK)
+          tag_name: v1.9.1
+          name: ScanGuard Mobile v1.9.1 (Android Dock stability)
           body: |
             Installable native Android APK for **ScanGuard** (Long Tail: Seeker Mobile Apps with CoinGecko Data).
             - Built from official `npx solana-mobile@latest create` (`expo-web3js-minimal`)
-            - **Eliminated Startup/Loading Tab Freeze & Stuck Scan Droplet**: removed `key={tab.id}` `ScrollView`/`SwipeRefreshLayout` remounting and cold-start `refreshing={true}`, added 450ms stale JS `setSelectedIndex` bounce-back guard and hard spring release watchdog in `AndroidGlassTabs.kt`
+            - **Dock stability during startup and token scans.** Native touch release starts the droplet recoil before notifying React. Reanimated defers Fabric mounts out of native events, and glass surfaces share one screen capture layer.
             - **Instant Zero-Stuck Wallet Day/Night Theme Switch**: settled active tab springs before capture (`GlassProximity.settleAllTabs()`), cached `isReduceMotionEnabled` & card bounds (eliminating async bridge stalls), 0.35x fast GPU `PixelCopy` (<6ms), single-RAF start, and deferred Android nav-bar restyle
             - **100% Background-Free Home Language Pill**: rebuilt collapsible quick-language drawer on UI-thread Reanimated spring pill + `GestureDetector` with zero `GlassBackdropSource` / `fallbackColor` flash
             - **Native GestureDetector Cards + Zero-Glitch Bottom Dock + 30–60 FPS Live Camera AGSL Liquid Glass + iOS 26 Proximity Specular Spillover + Full 5-Language Scan Verdict Localization**
             - Zero API keys bundled in APK (routes CoinGecko Analyst calls through server-side proxy)
             - Data by CoinGecko API
-          files: scanguard-seeker-v1.9.0.apk
+          files: scanguard-seeker-v1.9.1.apk
