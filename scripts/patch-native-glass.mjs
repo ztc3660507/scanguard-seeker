@@ -3,6 +3,23 @@ import { readFileSync, writeFileSync } from 'node:fs'
 const glass = 'expo-android-glass-view/android/src/main/java/expo/modules/androidglassview'
 const camera = 'expo-camera/android/src/main/java/expo/modules/camera'
 const cameraFrameTag = '0x76CA0001'
+const glassModule = `${glass}/ExpoAndroidGlassViewModule.kt`
+
+const themeSnapshotBridge = `    AsyncFunction("captureThemeSnapshot") { originNativeId: String?, promise: Promise ->
+      val activity = appContext.currentActivity
+      if (activity == null) {
+        promise.resolve(false)
+        return@AsyncFunction
+      }
+      activity.runOnUiThread {
+        ThemeRevealOverlay.capture(activity, originNativeId) { ok ->
+          promise.resolve(ok)
+        }
+      }
+    }`
+const previousThemeSnapshotBridge = themeSnapshotBridge
+  .replace('originNativeId: String?, promise: Promise', 'promise: Promise')
+  .replace('capture(activity, originNativeId)', 'capture(activity)')
 
 const patches = [
   [
@@ -846,7 +863,7 @@ import android.view.HapticFeedbackConstants
     ],
   ],
   [
-    `${glass}/ExpoAndroidGlassViewModule.kt`,
+    glassModule,
     [
       [
         'import expo.modules.kotlin.modules.Module\n',
@@ -857,18 +874,7 @@ import android.view.HapticFeedbackConstants
         `    /** Lab: force the capture path even where the platform backdrop exists. */
     Function("setForceCapture") { force: Boolean -> BackdropApi.forceCapture = force }
 
-    AsyncFunction("captureThemeSnapshot") { promise: Promise ->
-      val activity = appContext.currentActivity
-      if (activity == null) {
-        promise.resolve(false)
-        return@AsyncFunction
-      }
-      activity.runOnUiThread {
-        ThemeRevealOverlay.capture(activity) { ok ->
-          promise.resolve(ok)
-        }
-      }
-    }
+${themeSnapshotBridge}
 
     AsyncFunction("playCircularReveal") { xDp: Double, yDp: Double, durationMs: Double, contract: Boolean, promise: Promise ->
       val activity = appContext.currentActivity
@@ -1422,7 +1428,9 @@ internal object GlassSources {`,
 function planPatch([path, edits]) {
   const file = new URL(`../node_modules/${path}`, import.meta.url)
   const original = readFileSync(file, 'utf8')
-  let content = original.replaceAll('\r\n', '\n')
+  const normalized = original.replaceAll('\r\n', '\n')
+  // Upgrade the bridge in installations already patched by v1.9.1.
+  let content = path === glassModule ? normalized.replace(previousThemeSnapshotBridge, themeSnapshotBridge) : normalized
   let changed = 0
 
   for (const [before, after] of edits) {
@@ -1443,7 +1451,12 @@ function planPatch([path, edits]) {
   }
 
   if (changed !== 0 && changed !== edits.length) throw new Error(`${path}: partially patched; reinstall dependencies`)
-  return { path, file, changed, content: original.includes('\r\n') ? content.replaceAll('\n', '\r\n') : content }
+  return {
+    path,
+    file,
+    changed: content !== normalized,
+    content: original.includes('\r\n') ? content.replaceAll('\n', '\r\n') : content,
+  }
 }
 
 const plan = patches.map(planPatch)

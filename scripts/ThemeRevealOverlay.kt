@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Build
 import android.os.Handler
@@ -17,6 +18,7 @@ import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.PathInterpolator
+import com.facebook.react.uimanager.util.ReactFindViewUtil
 import kotlin.math.hypot
 import kotlin.math.max
 
@@ -32,7 +34,7 @@ internal object ThemeRevealOverlay {
   private var activeAnimator: ValueAnimator? = null
   private var failsafe: Runnable? = null
 
-  fun capture(activity: Activity, onComplete: (Boolean) -> Unit) {
+  fun capture(activity: Activity, originNativeId: String?, onComplete: (Boolean) -> Unit) {
     clearNow()
     GlassProximity.settleAllTabs()
 
@@ -48,6 +50,12 @@ internal object ThemeRevealOverlay {
     val copyW = (width * 0.35f).toInt().coerceAtLeast(1)
     val copyH = (height * 0.35f).toInt().coerceAtLeast(1)
 
+    // Read the visible segment in root-view pixels, including native scroll and transforms.
+    val originBounds = originNativeId?.let { nativeId ->
+      val segment = ReactFindViewUtil.findView(decor, nativeId)
+      Rect().takeIf { segment?.getGlobalVisibleRect(it) == true }
+    }
+
     val attachOverlay: (Bitmap?) -> Unit = { bmp ->
       val snapshot = bmp ?: try {
         Bitmap.createBitmap(copyW, copyH, Bitmap.Config.ARGB_8888).also { fallback ->
@@ -62,7 +70,7 @@ internal object ThemeRevealOverlay {
       if (snapshot == null) {
         onComplete(false)
       } else {
-        val overlay = RevealView(activity, snapshot)
+        val overlay = RevealView(activity, snapshot, originBounds)
         overlay.layoutParams = ViewGroup.LayoutParams(
           ViewGroup.LayoutParams.MATCH_PARENT,
           ViewGroup.LayoutParams.MATCH_PARENT,
@@ -118,10 +126,14 @@ internal object ThemeRevealOverlay {
     activeAnimator = null
 
     val density = activity.resources.displayMetrics.density
-    val width = overlay.width.takeIf { it > 0 } ?: activity.window?.decorView?.width ?: 1
-    val height = overlay.height.takeIf { it > 0 } ?: activity.window?.decorView?.height ?: 1
-    val cx = (xDp * density).coerceIn(0f, width.toFloat())
-    val cy = (yDp * density).coerceIn(0f, height.toFloat())
+    val decor = activity.window?.decorView
+    val width = overlay.width.takeIf { it > 0 } ?: decor?.width ?: 1
+    val height = overlay.height.takeIf { it > 0 } ?: decor?.height ?: 1
+    val bounds = overlay.originBounds
+    val xPx = bounds?.let { it.exactCenterX() - overlay.left + (decor?.scrollX ?: 0) } ?: xDp * density
+    val yPx = bounds?.let { it.exactCenterY() - overlay.top + (decor?.scrollY ?: 0) } ?: yDp * density
+    val cx = xPx.coerceIn(0f, width.toFloat())
+    val cy = yPx.coerceIn(0f, height.toFloat())
     val maxRadius = hypot(
       max(cx, width - cx).toDouble(),
       max(cy, height - cy).toDouble(),
@@ -170,7 +182,7 @@ internal object ThemeRevealOverlay {
     }
   }
 
-  private class RevealView(context: Context, val snapshot: Bitmap) : View(context) {
+  private class RevealView(context: Context, val snapshot: Bitmap, val originBounds: Rect?) : View(context) {
     private val path = Path()
     private val dst = RectF()
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)

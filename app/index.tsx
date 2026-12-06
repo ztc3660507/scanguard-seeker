@@ -123,8 +123,6 @@ export default function HomeScreen() {
   const insets = useSafeAreaInsets()
   const { width, fontScale } = useWindowDimensions()
   const scrollView = useRef<ComponentRef<typeof ScrollView>>(null)
-  const themeCardRef = useRef<ComponentRef<typeof View>>(null)
-  const themeCardBounds = useRef<{ x: number; y: number; w: number; h: number } | null>(null)
   const scanFeedbackOffset = useRef(0)
   const revealScanOnLayout = useRef(false)
   const scanRequest = useRef(0)
@@ -171,11 +169,11 @@ export default function HomeScreen() {
   }))
   const languageIndex = languages.findIndex(({ id }) => id === locale)
   const activeLanguage = languages[languageIndex]
-  const themeSegments = [
-    { id: 'system', label: t('theme.system') },
-    { id: 'light', label: t('theme.light') },
-    { id: 'dark', label: t('theme.dark') },
-  ] as const
+  const themeSegments = themePreferences.map((id) => ({
+    id,
+    label: t(`theme.${id}`),
+    nativeID: `wallet-appearance-${id}`,
+  }))
   const themeIndex = themePreferences.indexOf(preference)
 
   const toggleLanguage = () => {
@@ -189,18 +187,9 @@ export default function HomeScreen() {
     if (language) setLocale(language.id)
   }
 
-  const selectThemeFromCard = (index: number) => {
-    const nextPref = themePreferences[index]
-    if (!nextPref) return
-    const cached = themeCardBounds.current
-    if (cached) {
-      setPreference(nextPref, {
-        x: cached.x + cached.w * ((index + 0.5) / themePreferences.length),
-        y: cached.y + cached.h * 0.65,
-      })
-    } else {
-      setPreference(nextPref)
-    }
+  const selectAppearance = (index: number) => {
+    const segment = themeSegments[index]
+    if (segment) setPreference(segment.id, { nativeID: segment.nativeID })
   }
 
   const refreshTrending = useCallback(() => {
@@ -886,16 +875,7 @@ export default function HomeScreen() {
                     <AttributionPill />
                   </View>
 
-                  <View
-                    ref={themeCardRef}
-                    collapsable={false}
-                    onLayout={() => {
-                      themeCardRef.current?.measureInWindow((x, y, w, h) => {
-                        if (w > 0 && h > 0) themeCardBounds.current = { x, y, w, h }
-                      })
-                    }}
-                    style={[surfaces.card, styles.card]}
-                  >
+                  <View style={[surfaces.card, styles.card]}>
                     <View style={styles.cardHeading}>
                       <View style={[styles.glyphTile, { backgroundColor: colors.blueTileBg }]}>
                         <Ionicons
@@ -912,7 +892,7 @@ export default function HomeScreen() {
                       sourceName="wallet-theme"
                       segments={themeSegments}
                       selectedIndex={themeIndex}
-                      onSelect={selectThemeFromCard}
+                      onSelect={selectAppearance}
                     />
                   </View>
 

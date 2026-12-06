@@ -337,7 +337,7 @@ export function AttributionPill() {
 }
 
 type SegmentedControlProps = {
-  segments: readonly { id: string; label: string; accessibilityLabel?: string }[]
+  segments: readonly { id: string; label: string; accessibilityLabel?: string; nativeID?: string }[]
   selectedIndex: number
   onSelect: (index: number) => void
   sourceName?: string
@@ -477,6 +477,7 @@ export function LiquidSegmentedControl({ segments, selectedIndex, onSelect }: Se
         {segments.map((segment, index) => (
           <View
             key={segment.id}
+            nativeID={segment.nativeID}
             accessible
             accessibilityRole="tab"
             accessibilityLabel={segment.accessibilityLabel ?? segment.label}

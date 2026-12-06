@@ -16,12 +16,12 @@ import { AccessibilityInfo, Dimensions, Platform, StyleSheet, useColorScheme } f
 export const themePreferences = ['system', 'light', 'dark'] as const
 export type ThemePreference = (typeof themePreferences)[number]
 export type ResolvedTheme = 'light' | 'dark'
-export type RevealOrigin = { x: number; y: number }
+export type RevealOrigin = { x: number; y: number } | { nativeID: string }
 
 const themeStorageKey = '@scanguard_theme_v1'
 
 type RevealNativeModule = {
-  captureThemeSnapshot?: () => Promise<boolean>
+  captureThemeSnapshot?: (originNativeId: string | null) => Promise<boolean>
   playCircularReveal?: (xDp: number, yDp: number, durationMs: number, contract: boolean) => Promise<boolean>
 }
 
@@ -386,13 +386,15 @@ export function ThemeProvider({ children }: PropsWithChildren) {
       ) {
         const seq = ++revealSeq.current
         try {
-          const captured = await nativeReveal.captureThemeSnapshot()
+          const originNativeId = origin && 'nativeID' in origin ? origin.nativeID : null
+          const captured = await nativeReveal.captureThemeSnapshot(originNativeId)
           if (seq !== revealSeq.current) return
           setPreferenceState(nextPref)
           if (captured) {
             const win = Dimensions.get('window')
-            const x = origin?.x ?? win.width / 2
-            const y = origin?.y ?? win.height * 0.25
+            const point = origin && 'x' in origin ? origin : undefined
+            const x = point?.x ?? win.width / 2
+            const y = point?.y ?? win.height * 0.25
             const contract = nextResolved === 'light'
             requestAnimationFrame(() => {
               if (seq !== revealSeq.current) return
