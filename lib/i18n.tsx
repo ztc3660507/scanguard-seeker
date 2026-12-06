@@ -923,6 +923,132 @@ const messages = {
     ko: '설정 열기',
     es: 'Abrir ajustes',
   },
+  'result.programSpl': {
+    en: 'SPL Token',
+    zh: 'SPL 代币',
+    ja: 'SPL トークン',
+    ko: 'SPL 토큰',
+    es: 'Token SPL',
+  },
+  'verdict.headlineSafe': {
+    en: '{symbol} looks healthy to trade',
+    zh: '{symbol} 整体交易指标健康',
+    ja: '{symbol} は比較的安全に取引できます',
+    ko: '{symbol} 거래 지표가 양호합니다',
+    es: '{symbol} presenta indicadores saludables',
+  },
+  'verdict.headlineCaution': {
+    en: 'Use caution before buying {symbol}',
+    zh: '买入 {symbol} 前请注意风险',
+    ja: '{symbol} の購入前に注意が必要です',
+    ko: '{symbol} 매수 전 주의가 필요합니다',
+    es: 'Ten precaución antes de comprar {symbol}',
+  },
+  'verdict.headlineDanger': {
+    en: 'High risk detected on {symbol}',
+    zh: '检测到 {symbol} 存在高风险',
+    ja: '{symbol} に高リスクを検出しました',
+    ko: '{symbol}에서 고위험이 감지되었습니다',
+    es: 'Alto riesgo detectado en {symbol}',
+  },
+  'verdict.reasonShallowPool': {
+    en: 'Very shallow pool ({amount}) — high slippage or exit risk.',
+    zh: '流动性池极浅（{amount}），滑点与退出风险极高。',
+    ja: '流動性プールが非常に浅い（{amount}）ため、スリッページや売却リスクが高いです。',
+    ko: '유동성 풀이 매우 얕아({amount}) 슬리피지 및 출구 위험이 높습니다.',
+    es: 'Pool muy poco profundo ({amount}): alto riesgo de deslizamiento o salida.',
+  },
+  'verdict.reasonSmallLiquidity': {
+    en: 'Small liquidity ({amount}) — keep orders under $1,000.',
+    zh: '流动性较小（{amount}），建议单笔金额控制在 $1,000 以内。',
+    ja: '流動性が小さめ（{amount}）のため、注文は $1,000 未満に抑えるのが安全です。',
+    ko: '유동성이 작아({amount}) 주문 금액을 $1,000 이하로 유지하세요.',
+    es: 'Liquidez reducida ({amount}): mantén órdenes por debajo de $1,000.',
+  },
+  'verdict.reasonDeepLiquidity': {
+    en: 'Deep Solana liquidity ({amount}) supports smooth swaps.',
+    zh: 'Solana 链上流动性深厚（{amount}），支持顺畅兑换。',
+    ja: 'Solana 上の流動性が豊富（{amount}）で、スムーズにスワップできます。',
+    ko: 'Solana 유동성이 풍부해({amount}) 원활한 스왑을 지원합니다.',
+    es: 'Profunda liquidez en Solana ({amount}) para intercambios fluidos.',
+  },
+  'verdict.reasonModerateLiquidity': {
+    en: 'Moderate liquidity ({amount}) on top Solana DEX pool.',
+    zh: 'Solana 主流 DEX 资金池流动性适中（{amount}）。',
+    ja: 'Solana 主要 DEX プールの流動性は中程度（{amount}）です。',
+    ko: '주요 Solana DEX 풀의 유동성이 보통 수준입니다({amount}).',
+    es: 'Liquidez moderada ({amount}) en el principal pool DEX de Solana.',
+  },
+  'verdict.reasonExtremeWhales': {
+    en: 'Extreme whale concentration: Top 10 wallets hold {percent}% of supply.',
+    zh: '巨鲸极度集中：前 10 大钱包持有 {percent}% 供应量。',
+    ja: '大口への極端な集中：上位 10 ウォレットが供給量の {percent}% を保有しています。',
+    ko: '고래 집중도 극심: 상위 10개 지갑이 공급량의 {percent}%를 보유 중입니다.',
+    es: 'Concentración extrema de ballenas: las 10 principales carteras poseen el {percent}%.',
+  },
+  'verdict.reasonElevatedHolders': {
+    en: 'Elevated Top-10 holder share ({percent}%).',
+    zh: '前 10 大持有者持仓占比较高（{percent}%）。',
+    ja: '上位 10 保有者の占有率が高めです（{percent}%）。',
+    ko: '상위 10대 보유자 비중이 높습니다({percent}%).',
+    es: 'Participación elevada de los 10 principales titulares ({percent}%).',
+  },
+  'verdict.reasonHealthyDistribution': {
+    en: 'Healthy distribution: Top 10 holders own {percent}%.',
+    zh: '持仓分布健康：前 10 大持有者占比 {percent}%。',
+    ja: '保有分布は健全です：上位 10 保有者の合計は {percent}% です。',
+    ko: '보유 분포가 건전합니다: 상위 10대 보유자 비중 {percent}%.',
+    es: 'Distribución saludable: los 10 principales titulares poseen el {percent}%.',
+  },
+  'verdict.reasonMintActive': {
+    en: 'Mint authority is ACTIVE on Solana (issuer can mint more supply).',
+    zh: 'Solana 铸造权限未销毁（发行方可随时增发代币）。',
+    ja: 'Solana のミント権限が有効です（発行者が追加発行できます）。',
+    ko: 'Solana 민트 권한이 활성 상태입니다(발행자가 추가 발행 가능).',
+    es: 'La autoridad de acuñación está ACTIVA en Solana (el emisor puede emitir más suministro).',
+  },
+  'verdict.reasonMintRevoked': {
+    en: 'Mint authority revoked on Solana Mainnet (fixed supply).',
+    zh: 'Solana 主网铸造权限已销毁（总量固定）。',
+    ja: 'Solana メインネットのミント権限は放棄済みです（供給量固定）。',
+    ko: 'Solana 메인넷에서 민트 권한이 철회되었습니다(공급량 고정).',
+    es: 'Autoridad de acuñación revocada en la red principal de Solana (suministro fijo).',
+  },
+  'verdict.reasonFreezeActive': {
+    en: 'Freeze authority is ACTIVE (accounts can be frozen by issuer).',
+    zh: '冻结权限未销毁（发行方可冻结持币账户）。',
+    ja: '凍結権限が有効です（発行者がアカウントを凍結できます）。',
+    ko: '동결 권한이 활성 상태입니다(발행자가 계정을 동결할 수 있음).',
+    es: 'La autoridad de congelación está ACTIVA (el emisor puede congelar cuentas).',
+  },
+  'verdict.reasonHeavySelling': {
+    en: 'Heavy recent selling: {percent}% of recent trades are sells.',
+    zh: '近期抛压沉重：最近成交中 {percent}% 为卖单。',
+    ja: '直近の売り圧力が強め：最近の取引の {percent}% が売り注文です。',
+    ko: '최근 매도 압력 심함: 최근 거래의 {percent}%가 매도입니다.',
+    es: 'Fuerte presión vendedora reciente: el {percent}% de las operaciones son ventas.',
+  },
+  'verdict.reasonBuyerDemand': {
+    en: 'Net buyer demand: {percent}% of recent trades are buys.',
+    zh: '买盘需求占优：最近成交中 {percent}% 为买单。',
+    ja: '買い需要が優勢：最近の取引の {percent}% が買い注文です。',
+    ko: '순매수 우위: 최근 거래의 {percent}%가 매수입니다.',
+    es: 'Demanda neta compradora: el {percent}% de las operaciones recientes son compras.',
+  },
+  'verdict.reasonNewPool': {
+    en: 'Brand-new pool ({hours}h old) — highest rug & decay window.',
+    zh: '全新资金池（仅创建 {hours} 小时），处于跑路与剧烈波动高发期。',
+    ja: '新規プール（作成から {hours} 時間）— ラグプル・急落リスクが最も高い時期です。',
+    ko: '신규 풀({hours}시간 경과) — 러그풀 및 급락 위험이 가장 높은 구간입니다.',
+    es: 'Pool recién creado ({hours} h): máxima ventana de riesgo de rug pull y caída.',
+  },
+  'verdict.reasonLowVolume': {
+    en: 'Low 24h trading activity (< $5K).',
+    zh: '24 小时交易活跃度偏低（< $5K）。',
+    ja: '24 時間の取引量が少なめです（< $5K）。',
+    ko: '24시간 거래 활동이 낮습니다(< $5K).',
+    es: 'Baja actividad de negociación en 24 h (< $5K).',
+  },
 } satisfies Record<string, Record<Locale, string>>
 
 export type MessageKey = keyof typeof messages
@@ -986,4 +1112,62 @@ export function networkLabel(network: { id: string; label: string }, t: Translat
   if (network.id === 'solana:devnet') return t(short ? 'wallet.devnet' : 'wallet.devnetFull')
   if (network.id === 'solana:mainnet') return t(short ? 'wallet.mainnet' : 'wallet.mainnetFull')
   return network.label
+}
+
+export function localizeTokenProgram(program: string, t: Translate): string {
+  if (program === 'SPL Token') return t('result.programSpl')
+  return program
+}
+
+export function localizeVerdictHeadline(level: 'SAFE' | 'CAUTION' | 'DANGER', symbol: string, t: Translate): string {
+  if (level === 'SAFE') return t('verdict.headlineSafe', { symbol })
+  if (level === 'CAUTION') return t('verdict.headlineCaution', { symbol })
+  return t('verdict.headlineDanger', { symbol })
+}
+
+export function localizeVerdictReason(reason: string, t: Translate): string {
+  let m: RegExpMatchArray | null
+  if ((m = reason.match(/^Very shallow pool \(([^)]+)\)/))) {
+    return t('verdict.reasonShallowPool', { amount: m[1] })
+  }
+  if ((m = reason.match(/^Small liquidity \(([^)]+)\)/))) {
+    return t('verdict.reasonSmallLiquidity', { amount: m[1] })
+  }
+  if ((m = reason.match(/^Deep Solana liquidity \(([^)]+)\)/))) {
+    return t('verdict.reasonDeepLiquidity', { amount: m[1] })
+  }
+  if ((m = reason.match(/^Moderate liquidity \(([^)]+)\)/))) {
+    return t('verdict.reasonModerateLiquidity', { amount: m[1] })
+  }
+  if ((m = reason.match(/^Extreme whale concentration: Top 10 wallets hold ([\d.]+)%/))) {
+    return t('verdict.reasonExtremeWhales', { percent: m[1] })
+  }
+  if ((m = reason.match(/^Elevated Top-10 holder share \(([\d.]+)%\)/))) {
+    return t('verdict.reasonElevatedHolders', { percent: m[1] })
+  }
+  if ((m = reason.match(/^Healthy distribution: Top 10 holders own ([\d.]+)%/))) {
+    return t('verdict.reasonHealthyDistribution', { percent: m[1] })
+  }
+  if (reason.startsWith('Mint authority is ACTIVE')) {
+    return t('verdict.reasonMintActive')
+  }
+  if (reason.startsWith('Mint authority revoked')) {
+    return t('verdict.reasonMintRevoked')
+  }
+  if (reason.startsWith('Freeze authority is ACTIVE')) {
+    return t('verdict.reasonFreezeActive')
+  }
+  if ((m = reason.match(/^Heavy recent selling: ([\d.]+)%/))) {
+    return t('verdict.reasonHeavySelling', { percent: m[1] })
+  }
+  if ((m = reason.match(/^Net buyer demand: ([\d.]+)%/))) {
+    return t('verdict.reasonBuyerDemand', { percent: m[1] })
+  }
+  if ((m = reason.match(/^Brand-new pool \(([\d.]+)h old\)/))) {
+    return t('verdict.reasonNewPool', { hours: m[1] })
+  }
+  if (reason.startsWith('Low 24h trading activity')) {
+    return t('verdict.reasonLowVolume')
+  }
+  return reason
 }

@@ -8,7 +8,15 @@ import { createMemoInstruction } from '@solana/spl-memo'
 import { useMobileWallet } from '@wallet-ui/react-native-web3js'
 import { useNetwork } from '@/features/network/use-network'
 import { attributionLabel, LiquidRow, PillButton } from '@/components/liquid-glass'
-import { type MessageKey, networkLabel, type Translate, useI18n } from '@/lib/i18n'
+import {
+  localizeTokenProgram,
+  localizeVerdictHeadline,
+  localizeVerdictReason,
+  type MessageKey,
+  networkLabel,
+  type Translate,
+  useI18n,
+} from '@/lib/i18n'
 import { formatPoolAge, formatTokenPrice, formatUsdCompact } from '@/lib/qr-parser'
 import type { TokenScanResult } from '@/lib/scanguard-api'
 import { useAppTheme } from '@/lib/theme'
@@ -109,7 +117,7 @@ export function ScanResultCard({ result, onCreateAlert }: ScanResultCardProps) {
             {result.name}
           </Text>
           <Text style={[styles.program, { color: colors.link, backgroundColor: colors.sky }]}>
-            {result.mintInfo.program}
+            {localizeTokenProgram(result.mintInfo.program, t)}
           </Text>
         </View>
         <View style={styles.priceInfo}>
@@ -129,7 +137,9 @@ export function ScanResultCard({ result, onCreateAlert }: ScanResultCardProps) {
             <Text style={[styles.verdictLevel, { color: verdictTheme.text }]}>
               {t(verdictLabelKeys[result.verdict.level])}
             </Text>
-            <Text style={[styles.verdictHeadline, { color: colors.ink }]}>{result.verdict.headline}</Text>
+            <Text style={[styles.verdictHeadline, { color: colors.ink }]}>
+              {localizeVerdictHeadline(result.verdict.level, result.symbol, t)}
+            </Text>
             {result.gtScore !== null ? (
               <Text style={[styles.meta, { color: colors.muted }]}>
                 {t('result.gtScore', { score: result.gtScore.toFixed(0) })}
@@ -140,7 +150,7 @@ export function ScanResultCard({ result, onCreateAlert }: ScanResultCardProps) {
         {result.verdict.reasons.map((reason, index) => (
           <View key={index} style={styles.reasonRow}>
             <View style={[styles.reasonDot, { backgroundColor: verdictTheme.accent }]} />
-            <Text style={[styles.reason, { color: colors.ink }]}>{reason}</Text>
+            <Text style={[styles.reason, { color: colors.ink }]}>{localizeVerdictReason(reason, t)}</Text>
           </View>
         ))}
       </View>
