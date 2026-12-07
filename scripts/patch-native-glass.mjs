@@ -1955,7 +1955,42 @@ const lightSegmentEdits = [
   ],
 ]
 
-const dockBlendEdits = new Map([
+const finalGlassEdits = new Map([
+  [
+    `${glass}/LiquidGlassShader.kt`,
+    [
+      [
+        '      return half4(red.r, green.g, blue.b, max(red.a, max(green.a, blue.a)));',
+        `      // A partial redraw may supply only the strip beside the moving scanner orb.
+      // If a bent lookup misses that strip, shade the backdrop at the output pixel.
+      if (localFrost == 0.0 && min(red.a, min(green.a, blue.a)) < 1.0) {
+        return samplePage(position);
+      }
+      half alpha = max(red.a, max(green.a, blue.a));
+      return half4(red.r, green.g, blue.b, alpha);`,
+      ],
+      [
+        '        float3 inner = float3(samplePage(position * innerScale).rgb);',
+        `        half4 sampleColor = samplePage(position * innerScale);
+        if (sampleColor.a < 1.0) sampleColor = content.eval(coord);
+        if (sampleColor.a <= 0.0) return sampleColor;
+        float3 inner = float3(sampleColor.rgb) / float(sampleColor.a);`,
+      ],
+      [
+        '        return half4(half3(innerLit * (1.0 + f0 * fresnelAmount)), 1.0);',
+        '        return half4(half3(innerLit * (1.0 + f0 * fresnelAmount)) * sampleColor.a, sampleColor.a);',
+      ],
+      [
+        '      float3 backdrop = float3(refracted.rgb);',
+        `      if (refracted.a <= 0.0) return refracted;
+      float3 backdrop = float3(refracted.rgb) / float(refracted.a);`,
+      ],
+      [
+        '      half4 glass = half4(half3(lit * (1.0 + fresnel * fresnelAmount)), 1.0);',
+        '      half4 glass = half4(half3(lit * (1.0 + fresnel * fresnelAmount)) * refracted.a, refracted.a);',
+      ],
+    ],
+  ],
   [
     glassTabs,
     [
@@ -2086,12 +2121,12 @@ function planPatch([path, edits]) {
   const normalized = original.replaceAll('\r\n', '\n')
   // Upgrade the bridge in installations already patched by v1.9.1.
   let content = path === glassModule ? normalized.replace(previousThemeSnapshotBridge, themeSnapshotBridge) : normalized
-  const blend = dockBlendEdits.get(path)
-  if (blend?.every(([, after]) => content.includes(after))) {
+  const finalEdits = finalGlassEdits.get(path)
+  if (finalEdits?.every(([, after]) => content.includes(after))) {
     content = applyEdits(
       path,
       content,
-      blend.map(([before, after]) => [after, before]),
+      finalEdits.map(([before, after]) => [after, before]),
     )
   }
   if (path === glassTabs && content.includes('  private fun lightSegmentFill(')) {
@@ -2112,7 +2147,7 @@ function planPatch([path, edits]) {
   }
   if (polish) content = applyEdits(path, content, polish)
   if (path === glassTabs) content = applyEdits(path, content, lightSegmentEdits)
-  if (blend) content = applyEdits(path, content, blend)
+  if (finalEdits) content = applyEdits(path, content, finalEdits)
   return {
     path,
     file,

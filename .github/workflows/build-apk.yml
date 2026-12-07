@@ -11,6 +11,9 @@ permissions:
 jobs:
   build-android-apk:
     runs-on: ubuntu-latest
+    concurrency:
+      group: scanguard-apk-${{ github.ref }}
+      cancel-in-progress: false
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -56,28 +59,34 @@ jobs:
             -Pandroid.injected.signing.key.alias=scanguard \
             -Pandroid.injected.signing.key.password=scanguard2026
 
-      - name: Rename signed APK
+      - name: Prepare signed APK for download
+        id: release
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.9.9.apk
-          ls -lh scanguard-seeker-v1.9.9.apk
+          version=$(node -p "require('./app.json').expo.version")
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker.apk
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: scanguard-seeker-v1.9.9-apk
-          path: scanguard-seeker-v1.9.9.apk
+          name: scanguard-seeker-${{ steps.release.outputs.tag }}-apk
+          path: scanguard-seeker.apk
 
-      - name: Publish APK to GitHub Release (v1.9.9)
+      - name: Publish signed APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.9.9
-          name: ScanGuard Mobile v1.9.9 (Liquid-glass polish)
+          tag_name: ${{ steps.release.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ScanGuard Mobile ${{ steps.release.outputs.tag }}
+          overwrite_files: false
+          fail_on_unmatched_files: true
           body: |
             Installable native Android APK for **ScanGuard** (Long Tail: Seeker Mobile Apps with CoinGecko Data).
+            - Fixed the dark arcs at the edge of the bottom Dock when holding and releasing the QR scanner button. Verified on an Honor Magic8 in both Alerts and Wallet.
             - **Wallet and Alerts open during startup and while a scan is loading.** The native Dock receives touches over the token cards and trending rows behind it.
             - **Liquid-glass Dock and scanner orb.** The Dock lens refracts a softly frosted backdrop, with a clipped proximity highlight beside the orb.
             - **Wallet appearance.** The circular reveal follows the selected System, Light, or Dark segment after scrolling and uses a 0.35x `PixelCopy` snapshot.
             - Frameless Wallet controls use local AGSL magnification. The three pages crossfade in 160 ms. Live camera AGSL and five-language localization remain available.
             - CoinGecko requests use the server-side proxy. The APK contains no CoinGecko API key.
             - Data by CoinGecko API
-          files: scanguard-seeker-v1.9.9.apk
+          files: scanguard-seeker.apk

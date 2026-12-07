@@ -9,7 +9,7 @@ Point your phone camera at any Solana token QR code, DexScreener/Solscan link, o
 
 ## Installable Release APK
 
-- **Latest Signed Android APK (GitHub Release)**: [Download `scanguard-seeker-v1.0.0.apk`](https://github.com/ztc3660507/scanguard-seeker/releases/latest)
+- [Download the latest signed Android APK](https://github.com/ztc3660507/scanguard-seeker/releases/latest/download/scanguard-seeker.apk) · [Release notes](https://github.com/ztc3660507/scanguard-seeker/releases/latest)
 - **Zero-Key Backend Proxy**: `https://scanguard-seeker-api.netlify.app` _(source in [`backend/`](backend/) — `COINGECKO_API_KEY` is never bundled inside the APK)_
 - **Solana dApp Store Ready**: Publishing manifest pre-configured in [`dapp-store/config.yaml`](dapp-store/config.yaml).
 
