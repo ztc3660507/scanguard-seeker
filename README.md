@@ -7,19 +7,29 @@ Point your phone camera at any Solana token QR code, DexScreener/Solscan link, o
 
 ---
 
+## Real Android Device Screenshots (`v1.9.10`)
+
+| Token Scanner Home (Light) | Live JUP Risk Verdict (86/100) | Live Camera AGSL Liquid-Glass HUD | Solana Wallet & Zero-Key Proxy (Dark) |
+| :---: | :---: | :---: | :---: |
+| ![Token Scanner Home](docs/screenshots/01-home-scanner-light.png) | ![JUP Risk Verdict](docs/screenshots/02-jup-risk-verdict.png) | ![Live Camera AGSL HUD](docs/screenshots/03-live-camera-agsl-hud.png) | ![Wallet & Zero-Key Proxy](docs/screenshots/04-wallet-dark-proxy.png) |
+
+---
+
 ## Installable Release APK
 
-- [Download the latest signed Android APK](https://github.com/ztc3660507/scanguard-seeker/releases/latest/download/scanguard-seeker.apk) · [Release notes](https://github.com/ztc3660507/scanguard-seeker/releases/latest)
+- [Download signed Android APK (`v1.9.10`)](https://github.com/ztc3660507/scanguard-seeker/releases/download/v1.9.10/scanguard-seeker.apk) · [Latest Release](https://github.com/ztc3660507/scanguard-seeker/releases/latest)
 - **Zero-Key Backend Proxy**: `https://scanguard-seeker-api.netlify.app` _(source in [`backend/`](backend/) — `COINGECKO_API_KEY` is never bundled inside the APK)_
 - **Solana dApp Store Ready**: Publishing manifest pre-configured in [`dapp-store/config.yaml`](dapp-store/config.yaml).
+- **Built Fresh for Hackathon**: Built from scratch from December 2026 onwards on the official `npx solana-mobile@latest create` (`expo-web3js-minimal`) template.
 
 ---
 
 ## Why This Only Makes Sense on a Phone
 
-1. **Native Camera QR Scanner (`expo-camera`)**: Point your phone at a friend's screen, conference booth QR, DexScreener QR, or Solana Pay QR code—`extractSolanaMint()` automatically extracts the SPL/Token-2022 mint and fires haptic feedback (`expo-haptics`).
+1. **Native Camera QR Scanner + Live AGSL Liquid-Glass HUD (`expo-camera`)**: Point your phone at a friend's screen, conference booth QR, DexScreener QR, or Solana Pay QR code—`extractSolanaMint()` automatically extracts the SPL/Token-2022 mint and fires haptic feedback (`expo-haptics`), rendered behind custom Android AGSL `RuntimeShader` optical refraction HUD controls.
 2. **Native Android Push Notifications (`expo-notifications`)**: Arm `-5%` or custom price alerts on any of CoinGecko's 51M+ tokens and receive real Android OS notifications with sound and vibration—plus an instant **Send Test Push** button for judges.
-3. **One-Tap Mobile Wallet Adapter (MWA) Receipts**: Connects natively to Phantom, Solflare, Seeker Seed Vault, or Solana Mobile's **Fake Wallet** on Android to sign ownership proofs and stamp a **0-SOL SPL Memo** safety check on Devnet or Mainnet.
+3. **One-Tap Mobile Wallet Adapter (MWA) Receipts**: Connects natively to Phantom, Solflare, Seeker Seed Vault, or Solana Mobile's **Fake Wallet** on Android to verify **Seeker Genesis Token (SGT)** ownership, sign ownership proofs, and stamp a **0-SOL SPL Memo** safety check on Devnet or Mainnet.
+4. **Native Android Craft**: Custom AGSL liquid-glass dock and local-backdrop draggable segmented controls, GPU `PixelCopy` circular Light/Dark theme reveal anchored to the tapped button, and live 5-language localization (`EN`, `中文`, `日本語`, `한국어`, `ES`) with verbatim `"Data by CoinGecko API"` attribution in every language.
 
 ---
 
