@@ -7,6 +7,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -323,6 +324,11 @@ export function ThemeProvider({ children }: PropsWithChildren) {
   const userSelected = useRef(false)
   const reducedMotionRef = useRef(false)
   const revealSeq = useRef(0)
+  const pendingReveal = useRef<{
+    preference: ThemePreference
+    module: RevealNativeModule
+    origin?: RevealOrigin
+  } | null>(null)
 
   useEffect(() => {
     let active = true
@@ -360,12 +366,25 @@ export function ThemeProvider({ children }: PropsWithChildren) {
   const isDark = resolvedTheme === 'dark'
   const palette = isDark ? darkPalette : lightPalette
 
+  useLayoutEffect(() => {
+    const pending = pendingReveal.current
+    if (!pending || pending.preference !== preference) return
+    pendingReveal.current = null
+    const win = Dimensions.get('window')
+    const point = pending.origin && 'x' in pending.origin ? pending.origin : undefined
+    pending.module
+      .playCircularReveal?.(point?.x ?? win.width / 2, point?.y ?? win.height * 0.25, 405, false)
+      .catch(() => {})
+  }, [preference])
+
   const applyWithTelegramReveal = useCallback(
     async (nextPref: ThemePreference, origin?: RevealOrigin) => {
       const nextResolved: ResolvedTheme =
         nextPref === 'system' ? (systemScheme === 'dark' ? 'dark' : 'light') : nextPref
 
       userSelected.current = true
+      const seq = ++revealSeq.current
+      pendingReveal.current = null
       AsyncStorage.setItem(themeStorageKey, nextPref).catch(() => {})
 
       if (nextResolved === resolvedTheme) {
@@ -384,30 +403,19 @@ export function ThemeProvider({ children }: PropsWithChildren) {
         nativeReveal?.captureThemeSnapshot &&
         nativeReveal?.playCircularReveal
       ) {
-        const seq = ++revealSeq.current
         try {
           const originNativeId = origin && 'nativeID' in origin ? origin.nativeID : null
           const captured = await nativeReveal.captureThemeSnapshot(originNativeId)
           if (seq !== revealSeq.current) return
-          setPreferenceState(nextPref)
           if (captured) {
-            const win = Dimensions.get('window')
-            const point = origin && 'x' in origin ? origin : undefined
-            const x = point?.x ?? win.width / 2
-            const y = point?.y ?? win.height * 0.25
-            const contract = nextResolved === 'light'
-            requestAnimationFrame(() => {
-              if (seq !== revealSeq.current) return
-              nativeReveal.playCircularReveal?.(x, y, 600, contract).catch(() => {})
-            })
-            return
+            pendingReveal.current = { preference: nextPref, module: nativeReveal, origin }
           }
         } catch {
           // Fall back to direct state update.
         }
       }
 
-      setPreferenceState(nextPref)
+      if (seq === revealSeq.current) setPreferenceState(nextPref)
     },
     [resolvedTheme, systemScheme],
   )

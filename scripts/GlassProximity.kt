@@ -39,8 +39,7 @@ internal object GlassProximity {
   }
 
   fun emit(emitter: AndroidGlassView, localX: Float, localY: Float, intensity: Float) {
-    if (!emitter.participatesInProximity || !emitter.isAttachedToWindow ||
-      emitter.width <= 0 || emitter.height <= 0 || intensity <= 0.002f) {
+    if (!emitter.isAttachedToWindow || emitter.width <= 0 || emitter.height <= 0 || intensity <= 0.002f) {
       clear(emitter)
       return
     }
@@ -68,7 +67,7 @@ internal object GlassProximity {
         target.clearProximityLight(emitter)
         continue
       }
-      if (!target.participatesInProximity || target.windowToken != token || target.backdropSource != sourceName) {
+      if (target.windowToken != token || target.backdropSource != sourceName) {
         target.clearProximityLight(emitter)
         continue
       }

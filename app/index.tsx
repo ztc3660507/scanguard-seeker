@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Keyboard,
   type LayoutChangeEvent,
+  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -21,6 +22,7 @@ import Animated, {
   cancelAnimation,
   Easing,
   ReduceMotion,
+  type SharedValue,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
@@ -114,19 +116,31 @@ const sectionGap = 22
 const dockSize = 60
 const dockGap = 12
 
-function TabPage({ active, children }: { active: boolean; children: ReactNode }) {
-  const opacity = useSharedValue(active ? 1 : 0)
-  useLayoutEffect(() => {
-    opacity.set(withTiming(active ? 1 : 0, { duration: 160, easing: Easing.inOut(Easing.cubic) }))
-  }, [active, opacity])
-  const motion = useAnimatedStyle(() => ({ opacity: opacity.get() }))
+function TabPage({
+  index,
+  active,
+  transition,
+  progress,
+  children,
+}: {
+  index: number
+  active: boolean
+  transition: SharedValue<{ from: number; to: number }>
+  progress: SharedValue<number>
+  children: ReactNode
+}) {
+  const motion = useAnimatedStyle(() => {
+    const { from, to } = transition.get()
+    const fraction = progress.get()
+    if (index === to) return { opacity: from === to ? 1 : fraction, zIndex: 2 }
+    return { opacity: index === from ? 1 - fraction : 0, zIndex: 1 }
+  })
 
   return (
     <Animated.View
       pointerEvents={active ? 'auto' : 'none'}
       accessibilityElementsHidden={!active}
       importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
-      needsOffscreenAlphaCompositing
       style={[StyleSheet.absoluteFill, motion]}
     >
       {children}
@@ -141,9 +155,9 @@ export default function HomeScreen() {
   const { preference, isDark, colors, surfaces, setPreference, toggleQuickTheme } = useAppTheme()
   const insets = useSafeAreaInsets()
   const { width, fontScale } = useWindowDimensions()
-  const scrollViews = useRef<(ComponentRef<typeof ScrollView> | null)[]>([])
+  const scrollView = useRef<ComponentRef<typeof ScrollView>>(null)
   const scanFeedbackOffset = useRef(0)
-  const revealScanOnEntry = useRef(false)
+  const revealScanOnLayout = useRef(false)
   const scanRequest = useRef(0)
   const walletAddress = account?.publicKey.toBase58()
   const balanceKey = `${selectedNetwork.id}:${walletAddress ?? ''}`
@@ -151,6 +165,8 @@ export default function HomeScreen() {
 
   const [tabIndex, setTabIndex] = useState(0)
   const previousTabIndex = useRef(tabIndex)
+  const tabTransition = useSharedValue({ from: 0, to: 0 })
+  const tabProgress = useSharedValue(1)
   const [languageOpen, setLanguageOpen] = useState(false)
   const [scannerOpen, setScannerOpen] = useState(false)
   const [mintInput, setMintInput] = useState('')
@@ -252,9 +268,9 @@ export default function HomeScreen() {
     const mint = extractSolanaMint(rawMintOrUrl)
     Keyboard.dismiss()
     if (tabIndex === 0) {
-      scrollViews.current[0]?.scrollTo({ y: scanFeedbackOffset.current, animated: true })
+      scrollView.current?.scrollTo({ y: scanFeedbackOffset.current, animated: true })
     } else {
-      revealScanOnEntry.current = true
+      revealScanOnLayout.current = true
       setTabIndex(0)
     }
     if (!mint) {
@@ -438,533 +454,30 @@ export default function HomeScreen() {
 
   const handleTabSelect = useCallback((index: number) => {
     if (!tabs[index]) return
-    if (index !== 0) revealScanOnEntry.current = false
+    if (index !== 0) revealScanOnLayout.current = false
     setTabIndex(index)
   }, [])
 
   useLayoutEffect(() => {
     if (tabIndex === previousTabIndex.current) return
+    tabTransition.set({ from: previousTabIndex.current, to: tabIndex })
+    tabProgress.set(0)
+    tabProgress.set(withTiming(1, { duration: 160, easing: Easing.inOut(Easing.quad) }))
     previousTabIndex.current = tabIndex
-    Keyboard.dismiss()
-    // Keep the outgoing scroll offset visible during the fade and reset the incoming page.
-    const y = revealScanOnEntry.current ? scanFeedbackOffset.current : 0
-    revealScanOnEntry.current = false
-    scrollViews.current[tabIndex]?.scrollTo({ y, animated: false })
-  }, [tabIndex])
+    if (tabIndex === 0 && revealScanOnLayout.current && scanFeedbackOffset.current > 0) {
+      revealScanOnLayout.current = false
+      scrollView.current?.scrollTo({ y: scanFeedbackOffset.current, animated: true })
+    }
+  }, [tabIndex, tabProgress, tabTransition])
 
   const handleBrandPress = () => {
-    if (tabIndex === 0) {
-      scrollViews.current[0]?.scrollTo({ y: 0, animated: true })
-    } else {
-      handleTabSelect(0)
-    }
+    if (tabIndex !== 0) handleTabSelect(0)
+    scrollView.current?.scrollTo({ y: 0, animated: tabIndex === 0 })
   }
 
   const handleWalletPillPress = () => {
     handleTabSelect(2)
     if (!walletAddress) handleMwaConnect()
-  }
-
-  const renderPage = (tab: (typeof tabs)[number], index: number) => {
-    return (
-      <TabPage key={tab.id} active={tabIndex === index}>
-        <ScrollView
-          ref={(view) => {
-            scrollViews.current[index] = view
-          }}
-          style={styles.scroll}
-          contentContainerStyle={{
-            paddingTop: insets.top + 74,
-            paddingBottom: Math.max(insets.bottom, 16) + 112,
-          }}
-          contentInsetAdjustmentBehavior="never"
-          automaticallyAdjustContentInsets={false}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-          overScrollMode="never"
-          showsVerticalScrollIndicator={false}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => {
-                setRefreshing(true)
-                refreshTrending()
-              }}
-              tintColor={colors.blue}
-              colors={[colors.blue]}
-              progressBackgroundColor={isDark ? '#181D2B' : colors.white}
-              progressViewOffset={insets.top + 62}
-            />
-          }
-        >
-          <View style={{ paddingLeft: left, paddingRight: right }}>
-            <View style={styles.content}>
-              <View style={styles.pageHeading}>
-                <Text accessibilityRole="header" style={[styles.pageTitle, { color: colors.ink }]}>
-                  {t(tab.title)}
-                </Text>
-                <Text style={[styles.body, { color: colors.muted }]}>{t(tab.description)}</Text>
-                <View>
-                  <View style={styles.headingActions}>
-                    <AttributionPill />
-                    {tab.id === 'scan' && (
-                      <>
-                        <LiquidSurfaceButton
-                          accessibilityLabel={t('language.current', { language: activeLanguage.nativeName })}
-                          accessibilityState={{ expanded: languageOpen }}
-                          hitSlop={6}
-                          onPress={toggleLanguage}
-                          style={styles.languagePill}
-                        >
-                          <Ionicons name="globe-outline" size={15} color={colors.link} />
-                          <Text style={[styles.languagePillText, { color: colors.link }]}>{activeLanguage.label}</Text>
-                          <Ionicons name={languageOpen ? 'chevron-up' : 'chevron-down'} size={12} color={colors.link} />
-                        </LiquidSurfaceButton>
-                        <LiquidSurfaceButton
-                          accessibilityLabel={t(isDark ? 'theme.toggleLight' : 'theme.toggleDark')}
-                          hitSlop={6}
-                          haptic={false}
-                          onPress={(event) => {
-                            const { pageX, pageY } = event.nativeEvent
-                            toggleQuickTheme({ x: pageX, y: pageY })
-                          }}
-                          style={styles.themePill}
-                        >
-                          <Ionicons
-                            name={isDark ? 'sunny-outline' : 'moon-outline'}
-                            size={15}
-                            color={isDark ? '#FCD34D' : colors.link}
-                          />
-                        </LiquidSurfaceButton>
-                      </>
-                    )}
-                  </View>
-                  {tab.id === 'scan' && (
-                    <Animated.View
-                      accessibilityElementsHidden={!languageOpen}
-                      importantForAccessibility={languageOpen ? 'auto' : 'no-hide-descendants'}
-                      pointerEvents={languageOpen ? 'auto' : 'none'}
-                      style={[styles.languageDisclosure, languageDisclosure]}
-                    >
-                      <Animated.View
-                        onLayout={({ nativeEvent: { layout } }) => languageHeight.set(layout.height)}
-                        style={[styles.languagePanel, languagePanelMotion]}
-                      >
-                        <LiquidSegmentedControl
-                          frameless
-                          segments={languageSegments}
-                          selectedIndex={languageIndex}
-                          onSelect={selectLanguage}
-                        />
-                      </Animated.View>
-                    </Animated.View>
-                  )}
-                </View>
-              </View>
-
-              {tab.id === 'scan' && (
-                <>
-                  <ScanHero
-                    active={tabIndex === index}
-                    mintInput={mintInput}
-                    onChangeMint={setMintInput}
-                    onScan={() => runScan(mintInput)}
-                    onOpenCamera={() => setScannerOpen(true)}
-                    showArtwork={width >= 320 && fontScale <= 1.4}
-                    onLayout={({ nativeEvent: { layout } }) => {
-                      scanFeedbackOffset.current = layout.y + layout.height + sectionGap
-                    }}
-                  />
-
-                  {scanLoading ? (
-                    <View style={[surfaces.card, styles.feedbackCard]}>
-                      <ActivityIndicator color={colors.blue} />
-                      <Text style={[styles.feedbackText, { color: colors.muted }]} accessibilityLiveRegion="polite">
-                        {t('scan.loading')}
-                      </Text>
-                    </View>
-                  ) : null}
-
-                  {scanError ? (
-                    <View style={[surfaces.card, styles.feedbackCard, { backgroundColor: colors.errorCardBg }]}>
-                      <Ionicons name="alert-circle-outline" size={22} color={colors.red} />
-                      <Text style={[styles.errorText, { color: colors.red }]} accessibilityLiveRegion="polite">
-                        {t(scanError.key, scanError.values)}
-                      </Text>
-                    </View>
-                  ) : null}
-
-                  {scanResult && !scanLoading ? (
-                    <ScanResultCard key={scanResult.mint} result={scanResult} onCreateAlert={handleCreateQuickAlert} />
-                  ) : null}
-
-                  <View style={styles.section}>
-                    <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.ink }]}>
-                      {t('scan.quickChecks')}
-                    </Text>
-                    <View style={styles.quickGrid}>
-                      {quickList.map((token, index) => {
-                        const tokenColor = colors.quickTokenColors[index % colors.quickTokenColors.length]
-                        const tagKey = quickTokenTags.get(token.tag)
-                        const tag = tagKey ? t(tagKey) : token.tag
-                        return (
-                          <LiquidInteractiveCard
-                            key={token.mint}
-                            accessibilityLabel={t('scan.quickToken', { symbol: token.symbol, name: token.name, tag })}
-                            onPress={() => runScan(token.mint)}
-                            style={styles.quickToken}
-                          >
-                            <View style={styles.quickTokenTop}>
-                              <View style={[styles.ticker, { backgroundColor: tokenColor.fill }]}>
-                                <Text style={[styles.tickerText, { color: tokenColor.text }]} numberOfLines={1}>
-                                  {token.symbol}
-                                </Text>
-                              </View>
-                              <Ionicons name="chevron-forward" size={15} color={colors.chevron} />
-                            </View>
-                            <Text style={[styles.rowTitle, { color: colors.ink }]} numberOfLines={1}>
-                              {token.name}
-                            </Text>
-                            <Text style={[styles.meta, { color: colors.muted }]}>{tag}</Text>
-                          </LiquidInteractiveCard>
-                        )
-                      })}
-                    </View>
-                  </View>
-
-                  {trending?.trending?.length ? (
-                    <View style={styles.section}>
-                      <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.ink }]}>
-                        {t('scan.trending')}
-                      </Text>
-                      <View style={[surfaces.card, styles.listCard]}>
-                        {trending.trending.map((pool) => (
-                          <LiquidRow
-                            key={pool.mint}
-                            accessibilityLabel={t('scan.trendingToken', {
-                              symbol: pool.symbol,
-                              price: formatTokenPrice(pool.priceUsd),
-                            })}
-                            onPress={() => runScan(pool.mint)}
-                            style={styles.trendRow}
-                          >
-                            <View style={styles.rowDetails}>
-                              <Text style={[styles.rowTitle, { color: colors.ink }]} numberOfLines={1}>
-                                {pool.symbol}
-                              </Text>
-                              <Text style={[styles.meta, { color: colors.muted }]}>
-                                {t('scan.poolActivity', {
-                                  liquidity: formatUsdCompact(pool.liquidityUsd),
-                                  volume: formatUsdCompact(pool.vol24hUsd),
-                                })}
-                              </Text>
-                            </View>
-                            <View style={styles.trendNumbers}>
-                              <Text
-                                style={[styles.trendPrice, { color: colors.ink }]}
-                                numberOfLines={1}
-                                adjustsFontSizeToFit
-                              >
-                                {formatTokenPrice(pool.priceUsd)}
-                              </Text>
-                              <Text
-                                style={[styles.change, { color: pool.change24h >= 0 ? colors.positive : colors.red }]}
-                              >
-                                {pool.change24h >= 0 ? '+' : ''}
-                                {pool.change24h.toFixed(1)}%
-                              </Text>
-                            </View>
-                            <Ionicons name="chevron-forward" size={15} color={colors.chevron} />
-                          </LiquidRow>
-                        ))}
-                      </View>
-                    </View>
-                  ) : null}
-                </>
-              )}
-
-              {tab.id === 'alerts' && (
-                <>
-                  <View style={[surfaces.card, styles.card]}>
-                    <View style={styles.cardHeading}>
-                      <View style={[styles.glyphTile, { backgroundColor: colors.blueTileBg }]}>
-                        <Ionicons name="notifications-outline" size={23} color={colors.blue} />
-                      </View>
-                      <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.ink }]}>
-                        {t('alerts.controls')}
-                      </Text>
-                    </View>
-                    <View style={styles.actionRow}>
-                      <PillButton
-                        label={t(checkingAlerts ? 'alerts.checking' : 'alerts.checkNow')}
-                        busy={checkingAlerts}
-                        disabled={alerts.length === 0 && !checkingAlerts}
-                        style={styles.action}
-                        onPress={handleCheckAllAlerts}
-                      />
-                      <PillButton
-                        label={t('alerts.testPush')}
-                        variant="soft"
-                        haptic={false}
-                        style={styles.action}
-                        onPress={handleTestNotification}
-                      />
-                    </View>
-                    {alertBanner ? (
-                      <Text style={[styles.statusText, { color: colors.link }]} accessibilityLiveRegion="polite">
-                        {t(alertBanner.key, alertBanner.values)}
-                      </Text>
-                    ) : null}
-                  </View>
-
-                  {alerts.length === 0 ? (
-                    <View style={[surfaces.card, styles.card, styles.emptyCard]}>
-                      <Ionicons name="pricetag-outline" size={29} color={colors.link} />
-                      <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.ink }]}>
-                        {t('alerts.emptyTitle')}
-                      </Text>
-                      <Text style={[styles.body, styles.centerText, { color: colors.muted }]}>
-                        {t('alerts.emptyDescription')}
-                      </Text>
-                    </View>
-                  ) : (
-                    <View style={styles.section}>
-                      <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.ink }]}>
-                        {t('alerts.saved')}
-                      </Text>
-                      <View style={[surfaces.card, styles.listCard]}>
-                        {alerts.map((rule) => (
-                          <View key={rule.id} style={styles.alertRow}>
-                            <LiquidRow
-                              accessibilityLabel={t('alerts.rescan', { symbol: rule.symbol })}
-                              onPress={() => runScan(rule.mint)}
-                              style={styles.alertDetail}
-                            >
-                              <View style={styles.rowDetails}>
-                                <Text style={[styles.rowTitle, { color: colors.ink }]}>{rule.symbol}</Text>
-                                <Text style={[styles.body, { color: colors.muted }]}>
-                                  {t(rule.direction === 'below' ? 'alerts.below' : 'alerts.above', {
-                                    price: formatTokenPrice(rule.targetPriceUsd),
-                                  })}
-                                </Text>
-                                <Text style={[styles.meta, { color: colors.muted }]}>
-                                  {t('alerts.lastPrice', { price: formatTokenPrice(rule.lastCheckedPriceUsd) })} ·{' '}
-                                  {t(rule.triggeredAt ? 'alerts.triggered' : 'alerts.armed')}
-                                </Text>
-                              </View>
-                              <Ionicons name="chevron-forward" size={15} color={colors.link} />
-                            </LiquidRow>
-                            <PillButton
-                              label={t('alerts.remove')}
-                              variant="danger"
-                              accessibilityLabel={t('alerts.removeToken', { symbol: rule.symbol })}
-                              onPress={async () => {
-                                const next = await deleteAlertRule(rule.id)
-                                setAlerts(next)
-                              }}
-                            />
-                          </View>
-                        ))}
-                      </View>
-                    </View>
-                  )}
-                </>
-              )}
-
-              {tab.id === 'wallet' && (
-                <>
-                  <View style={[surfaces.card, styles.card]}>
-                    <View style={styles.cardHeading}>
-                      <View style={[styles.glyphTile, { backgroundColor: colors.blueTileBg }]}>
-                        <Ionicons name="wallet-outline" size={23} color={colors.blue} />
-                      </View>
-                      <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.ink }]}>
-                        {t('wallet.adapter')}
-                      </Text>
-                    </View>
-                    <Text style={[styles.body, { color: colors.muted }]}>{t('wallet.adapterDescription')}</Text>
-
-                    <LiquidSegmentedControl
-                      nativeLens
-                      segments={networks.map((net) => ({
-                        id: net.id,
-                        label: networkLabel(net, t, true),
-                        accessibilityLabel: networkLabel(net, t),
-                      }))}
-                      selectedIndex={Math.max(
-                        0,
-                        networks.findIndex((net) => net.id === selectedNetwork.id),
-                      )}
-                      onSelect={(index) => setSelectedNetwork(networks[index])}
-                    />
-
-                    {!walletAddress ? (
-                      <PillButton
-                        label={t(walletBusy ? 'wallet.connecting' : 'wallet.connectWallet')}
-                        icon="wallet-outline"
-                        busy={walletBusy}
-                        onPress={handleMwaConnect}
-                      />
-                    ) : (
-                      <>
-                        <View style={[surfaces.inset, styles.balancePanel]}>
-                          <Text style={[styles.meta, { color: colors.muted }]}>{networkLabel(selectedNetwork, t)}</Text>
-                          <Text style={[styles.balance, { color: colors.ink }]}>
-                            {walletBalanceSol !== null
-                              ? `${walletBalanceSol.toFixed(4)} SOL`
-                              : t('wallet.loadingBalance')}
-                          </Text>
-                          <Text
-                            selectable
-                            accessibilityLabel={t('wallet.address')}
-                            style={[styles.address, { color: colors.muted }]}
-                          >
-                            {walletAddress}
-                          </Text>
-                          <CopyWalletAddress key={walletAddress} address={walletAddress} />
-                        </View>
-                        <View style={[styles.seekerPanel, { backgroundColor: colors.seekerPanelBg }]}>
-                          <View style={[styles.glyphTile, { backgroundColor: colors.mintTileBg }]}>
-                            <Ionicons
-                              name={seekerBadge?.hasSeekerGenesisToken ? 'shield-checkmark' : 'shield-outline'}
-                              size={23}
-                              color={colors.green}
-                            />
-                          </View>
-                          <View style={styles.rowDetails}>
-                            <Text style={[styles.rowTitle, { color: colors.ink }]}>
-                              {t(seekerBadge?.hasSeekerGenesisToken ? 'wallet.seekerVerified' : 'wallet.seekerCheck')}
-                            </Text>
-                            <Text style={[styles.meta, { color: colors.muted }]}>
-                              {seekerBadge
-                                ? t('wallet.seekerDetails', {
-                                    tier: t(
-                                      seekerBadge.hasSeekerGenesisToken ? 'wallet.seekerTier' : 'wallet.standardTier',
-                                    ),
-                                    count: seekerBadge.token2022Count,
-                                  })
-                                : t('wallet.seekerChecking')}
-                            </Text>
-                          </View>
-                        </View>
-
-                        <View style={styles.actionRow}>
-                          <PillButton
-                            label={t('wallet.sign')}
-                            disabled={walletBusy}
-                            style={styles.action}
-                            onPress={handleMwaSignMessage}
-                          />
-                          <PillButton
-                            label={t('wallet.sendMemo')}
-                            variant="ink"
-                            disabled={walletBusy}
-                            style={styles.action}
-                            onPress={handleMwaMemoPing}
-                          />
-                        </View>
-                        <PillButton
-                          label={t('wallet.disconnect')}
-                          variant="danger"
-                          disabled={walletBusy}
-                          onPress={async () => {
-                            await disconnect()
-                            setWalletMsg({ key: 'wallet.disconnected' })
-                          }}
-                        />
-                      </>
-                    )}
-
-                    {walletMsg ? (
-                      <Text style={[styles.statusText, { color: colors.link }]} accessibilityLiveRegion="polite">
-                        {t(walletMsg.key, walletMsg.values)}
-                      </Text>
-                    ) : null}
-                    <AttributionPill />
-                  </View>
-
-                  <View style={[surfaces.card, styles.card]}>
-                    <View style={styles.cardHeading}>
-                      <View style={[styles.glyphTile, { backgroundColor: colors.blueTileBg }]}>
-                        <Ionicons
-                          name={isDark ? 'moon-outline' : 'sunny-outline'}
-                          size={23}
-                          color={isDark ? '#FCD34D' : colors.blue}
-                        />
-                      </View>
-                      <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.ink }]}>
-                        {t('theme.title')}
-                      </Text>
-                    </View>
-                    <LiquidSegmentedControl
-                      nativeLens
-                      segments={themeSegments}
-                      selectedIndex={themeIndex}
-                      onSelect={selectAppearance}
-                    />
-                  </View>
-
-                  <View style={[surfaces.card, styles.card]}>
-                    <View style={styles.cardHeading}>
-                      <View style={[styles.glyphTile, { backgroundColor: colors.blueTileBg }]}>
-                        <Ionicons name="globe-outline" size={23} color={colors.blue} />
-                      </View>
-                      <View style={styles.rowDetails}>
-                        <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.ink }]}>
-                          {t('language.title')}
-                        </Text>
-                        <Text style={[styles.meta, { color: colors.muted }]}>{activeLanguage.nativeName}</Text>
-                      </View>
-                    </View>
-                    <LiquidSegmentedControl
-                      nativeLens
-                      segments={languageSegments}
-                      selectedIndex={languageIndex}
-                      onSelect={selectLanguage}
-                    />
-                  </View>
-
-                  <View style={[surfaces.card, styles.card]}>
-                    <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.ink }]}>
-                      {t('wallet.proxyTitle')}
-                    </Text>
-                    <Text style={[styles.body, { color: colors.muted }]}>{t('wallet.proxyDescription')}</Text>
-                    <View style={styles.proxyRow}>
-                      <TextInput
-                        value={proxyUrlDraft}
-                        onChangeText={setProxyUrlDraft}
-                        accessibilityLabel={t('wallet.proxyUrl')}
-                        placeholder={t('wallet.proxyUrl')}
-                        placeholderTextColor={colors.muted}
-                        selectionColor={colors.blue}
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                        keyboardType="url"
-                        style={[surfaces.inset, styles.proxyInput, { color: colors.ink }]}
-                      />
-                      <PillButton
-                        label={t('wallet.save')}
-                        onPress={async () => {
-                          Keyboard.dismiss()
-                          await setActiveProxyUrl(proxyUrlDraft)
-                          setProxySaved(true)
-                          setTimeout(() => setProxySaved(false), 2000)
-                        }}
-                      />
-                    </View>
-                    {proxySaved ? (
-                      <Text style={[styles.statusText, { color: colors.link }]} accessibilityLiveRegion="polite">
-                        {t('wallet.proxySaved')}
-                      </Text>
-                    ) : null}
-                  </View>
-                </>
-              )}
-            </View>
-          </View>
-        </ScrollView>
-      </TabPage>
-    )
   }
 
   return (
@@ -974,15 +487,540 @@ export default function HomeScreen() {
         style={StyleSheet.absoluteFill}
         importantForAccessibility={scannerOpen ? 'no-hide-descendants' : 'auto'}
       >
-        <GlassBackdropSource name="wallet-ambient" pointerEvents="none" style={StyleSheet.absoluteFill}>
-          <View
-            style={[
-              styles.ambientCanvas,
-              { backgroundColor: colors.canvas, experimental_backgroundImage: colors.ambientGradient },
-            ]}
-          />
-        </GlassBackdropSource>
-        {tabs.map(renderPage)}
+        <View
+          pointerEvents="none"
+          style={[
+            styles.ambientCanvas,
+            { backgroundColor: colors.canvas, experimental_backgroundImage: colors.ambientGradient },
+          ]}
+        />
+        {tabs.map((tab, index) => (
+          <TabPage
+            key={tab.id}
+            index={index}
+            active={tabIndex === index}
+            transition={tabTransition}
+            progress={tabProgress}
+          >
+            <ScrollView
+              ref={index === 0 ? scrollView : undefined}
+              style={styles.scroll}
+              contentContainerStyle={{
+                paddingTop: insets.top + 74,
+                paddingBottom: Math.max(insets.bottom, 16) + 112,
+              }}
+              contentInsetAdjustmentBehavior="never"
+              automaticallyAdjustContentInsets={false}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
+              overScrollMode="never"
+              showsVerticalScrollIndicator={false}
+              refreshControl={
+                index === 0 ? (
+                  <RefreshControl
+                    refreshing={refreshing}
+                    onRefresh={() => {
+                      setRefreshing(true)
+                      refreshTrending()
+                    }}
+                    tintColor={colors.blue}
+                    colors={[colors.blue]}
+                    progressBackgroundColor={isDark ? '#181D2B' : colors.white}
+                    progressViewOffset={insets.top + 62}
+                  />
+                ) : undefined
+              }
+            >
+              <View style={{ paddingLeft: left, paddingRight: right }}>
+                <View style={styles.content}>
+                  <View style={styles.pageHeading}>
+                    <Text accessibilityRole="header" style={[styles.pageTitle, { color: colors.ink }]}>
+                      {t(tab.title)}
+                    </Text>
+                    <Text style={[styles.body, { color: colors.muted }]}>{t(tab.description)}</Text>
+                    <View>
+                      <View style={styles.headingActions}>
+                        <AttributionPill />
+                        {tab.id === 'scan' && (
+                          <>
+                            <LiquidSurfaceButton
+                              accessibilityLabel={t('language.current', { language: activeLanguage.nativeName })}
+                              accessibilityState={{ expanded: languageOpen }}
+                              hitSlop={6}
+                              onPress={toggleLanguage}
+                              style={styles.languagePill}
+                            >
+                              <Ionicons name="globe-outline" size={15} color={colors.link} />
+                              <Text style={[styles.languagePillText, { color: colors.link }]}>
+                                {activeLanguage.label}
+                              </Text>
+                              <Ionicons
+                                name={languageOpen ? 'chevron-up' : 'chevron-down'}
+                                size={12}
+                                color={colors.link}
+                              />
+                            </LiquidSurfaceButton>
+                            <LiquidSurfaceButton
+                              accessibilityLabel={t(isDark ? 'theme.toggleLight' : 'theme.toggleDark')}
+                              hitSlop={6}
+                              haptic={false}
+                              onPress={(event) => {
+                                const { pageX, pageY } = event.nativeEvent
+                                toggleQuickTheme({ x: pageX, y: pageY })
+                              }}
+                              style={styles.themePill}
+                            >
+                              <Ionicons
+                                name={isDark ? 'sunny-outline' : 'moon-outline'}
+                                size={15}
+                                color={isDark ? '#FCD34D' : colors.link}
+                              />
+                            </LiquidSurfaceButton>
+                          </>
+                        )}
+                      </View>
+                      {tab.id === 'scan' && (
+                        <Animated.View
+                          accessibilityElementsHidden={!languageOpen}
+                          importantForAccessibility={languageOpen ? 'auto' : 'no-hide-descendants'}
+                          pointerEvents={languageOpen ? 'auto' : 'none'}
+                          style={[styles.languageDisclosure, languageDisclosure]}
+                        >
+                          <Animated.View
+                            onLayout={({ nativeEvent: { layout } }) => languageHeight.set(layout.height)}
+                            style={[styles.languagePanel, languagePanelMotion]}
+                          >
+                            <LiquidSegmentedControl
+                              segments={languageSegments}
+                              selectedIndex={languageIndex}
+                              onSelect={selectLanguage}
+                            />
+                          </Animated.View>
+                        </Animated.View>
+                      )}
+                    </View>
+                  </View>
+
+                  {tab.id === 'scan' && (
+                    <>
+                      <ScanHero
+                        mintInput={mintInput}
+                        onChangeMint={setMintInput}
+                        onScan={() => runScan(mintInput)}
+                        onOpenCamera={() => setScannerOpen(true)}
+                        showArtwork={width >= 320 && fontScale <= 1.4}
+                        onLayout={({ nativeEvent: { layout } }) => {
+                          scanFeedbackOffset.current = layout.y + layout.height + sectionGap
+                          if (revealScanOnLayout.current) {
+                            revealScanOnLayout.current = false
+                            scrollView.current?.scrollTo({ y: scanFeedbackOffset.current, animated: true })
+                          }
+                        }}
+                      />
+
+                      {scanLoading ? (
+                        <View style={[surfaces.card, styles.feedbackCard]}>
+                          <ActivityIndicator color={colors.blue} />
+                          <Text style={[styles.feedbackText, { color: colors.muted }]} accessibilityLiveRegion="polite">
+                            {t('scan.loading')}
+                          </Text>
+                        </View>
+                      ) : null}
+
+                      {scanError ? (
+                        <View style={[surfaces.card, styles.feedbackCard, { backgroundColor: colors.errorCardBg }]}>
+                          <Ionicons name="alert-circle-outline" size={22} color={colors.red} />
+                          <Text style={[styles.errorText, { color: colors.red }]} accessibilityLiveRegion="polite">
+                            {t(scanError.key, scanError.values)}
+                          </Text>
+                        </View>
+                      ) : null}
+
+                      {scanResult && !scanLoading ? (
+                        <ScanResultCard
+                          key={scanResult.mint}
+                          result={scanResult}
+                          onCreateAlert={handleCreateQuickAlert}
+                        />
+                      ) : null}
+
+                      <View style={styles.section}>
+                        <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.ink }]}>
+                          {t('scan.quickChecks')}
+                        </Text>
+                        <View style={styles.quickGrid}>
+                          {quickList.map((token, index) => {
+                            const tokenColor = colors.quickTokenColors[index % colors.quickTokenColors.length]
+                            const tagKey = quickTokenTags.get(token.tag)
+                            const tag = tagKey ? t(tagKey) : token.tag
+                            return (
+                              <LiquidInteractiveCard
+                                key={token.mint}
+                                accessibilityLabel={t('scan.quickToken', {
+                                  symbol: token.symbol,
+                                  name: token.name,
+                                  tag,
+                                })}
+                                onPress={() => runScan(token.mint)}
+                                style={styles.quickToken}
+                              >
+                                <View style={styles.quickTokenTop}>
+                                  <View style={[styles.ticker, { backgroundColor: tokenColor.fill }]}>
+                                    <Text style={[styles.tickerText, { color: tokenColor.text }]} numberOfLines={1}>
+                                      {token.symbol}
+                                    </Text>
+                                  </View>
+                                  <Ionicons name="chevron-forward" size={15} color={colors.chevron} />
+                                </View>
+                                <Text style={[styles.rowTitle, { color: colors.ink }]} numberOfLines={1}>
+                                  {token.name}
+                                </Text>
+                                <Text style={[styles.meta, { color: colors.muted }]}>{tag}</Text>
+                              </LiquidInteractiveCard>
+                            )
+                          })}
+                        </View>
+                      </View>
+
+                      {trending?.trending?.length ? (
+                        <View style={styles.section}>
+                          <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.ink }]}>
+                            {t('scan.trending')}
+                          </Text>
+                          <View style={[surfaces.card, styles.listCard]}>
+                            {trending.trending.map((pool) => (
+                              <LiquidRow
+                                key={pool.mint}
+                                accessibilityLabel={t('scan.trendingToken', {
+                                  symbol: pool.symbol,
+                                  price: formatTokenPrice(pool.priceUsd),
+                                })}
+                                onPress={() => runScan(pool.mint)}
+                                style={styles.trendRow}
+                              >
+                                <View style={styles.rowDetails}>
+                                  <Text style={[styles.rowTitle, { color: colors.ink }]} numberOfLines={1}>
+                                    {pool.symbol}
+                                  </Text>
+                                  <Text style={[styles.meta, { color: colors.muted }]}>
+                                    {t('scan.poolActivity', {
+                                      liquidity: formatUsdCompact(pool.liquidityUsd),
+                                      volume: formatUsdCompact(pool.vol24hUsd),
+                                    })}
+                                  </Text>
+                                </View>
+                                <View style={styles.trendNumbers}>
+                                  <Text
+                                    style={[styles.trendPrice, { color: colors.ink }]}
+                                    numberOfLines={1}
+                                    adjustsFontSizeToFit
+                                  >
+                                    {formatTokenPrice(pool.priceUsd)}
+                                  </Text>
+                                  <Text
+                                    style={[
+                                      styles.change,
+                                      { color: pool.change24h >= 0 ? colors.positive : colors.red },
+                                    ]}
+                                  >
+                                    {pool.change24h >= 0 ? '+' : ''}
+                                    {pool.change24h.toFixed(1)}%
+                                  </Text>
+                                </View>
+                                <Ionicons name="chevron-forward" size={15} color={colors.chevron} />
+                              </LiquidRow>
+                            ))}
+                          </View>
+                        </View>
+                      ) : null}
+                    </>
+                  )}
+
+                  {tab.id === 'alerts' && (
+                    <>
+                      <View style={[surfaces.card, styles.card]}>
+                        <View style={styles.cardHeading}>
+                          <View style={[styles.glyphTile, { backgroundColor: colors.blueTileBg }]}>
+                            <Ionicons name="notifications-outline" size={23} color={colors.blue} />
+                          </View>
+                          <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.ink }]}>
+                            {t('alerts.controls')}
+                          </Text>
+                        </View>
+                        <View style={styles.actionRow}>
+                          <PillButton
+                            label={t(checkingAlerts ? 'alerts.checking' : 'alerts.checkNow')}
+                            busy={checkingAlerts}
+                            disabled={alerts.length === 0 && !checkingAlerts}
+                            style={styles.action}
+                            onPress={handleCheckAllAlerts}
+                          />
+                          <PillButton
+                            label={t('alerts.testPush')}
+                            variant="soft"
+                            haptic={false}
+                            style={styles.action}
+                            onPress={handleTestNotification}
+                          />
+                        </View>
+                        {alertBanner ? (
+                          <Text style={[styles.statusText, { color: colors.link }]} accessibilityLiveRegion="polite">
+                            {t(alertBanner.key, alertBanner.values)}
+                          </Text>
+                        ) : null}
+                      </View>
+
+                      {alerts.length === 0 ? (
+                        <View style={[surfaces.card, styles.card, styles.emptyCard]}>
+                          <Ionicons name="pricetag-outline" size={29} color={colors.link} />
+                          <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.ink }]}>
+                            {t('alerts.emptyTitle')}
+                          </Text>
+                          <Text style={[styles.body, styles.centerText, { color: colors.muted }]}>
+                            {t('alerts.emptyDescription')}
+                          </Text>
+                        </View>
+                      ) : (
+                        <View style={styles.section}>
+                          <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.ink }]}>
+                            {t('alerts.saved')}
+                          </Text>
+                          <View style={[surfaces.card, styles.listCard]}>
+                            {alerts.map((rule) => (
+                              <View key={rule.id} style={styles.alertRow}>
+                                <LiquidRow
+                                  accessibilityLabel={t('alerts.rescan', { symbol: rule.symbol })}
+                                  onPress={() => runScan(rule.mint)}
+                                  style={styles.alertDetail}
+                                >
+                                  <View style={styles.rowDetails}>
+                                    <Text style={[styles.rowTitle, { color: colors.ink }]}>{rule.symbol}</Text>
+                                    <Text style={[styles.body, { color: colors.muted }]}>
+                                      {t(rule.direction === 'below' ? 'alerts.below' : 'alerts.above', {
+                                        price: formatTokenPrice(rule.targetPriceUsd),
+                                      })}
+                                    </Text>
+                                    <Text style={[styles.meta, { color: colors.muted }]}>
+                                      {t('alerts.lastPrice', { price: formatTokenPrice(rule.lastCheckedPriceUsd) })} ·{' '}
+                                      {t(rule.triggeredAt ? 'alerts.triggered' : 'alerts.armed')}
+                                    </Text>
+                                  </View>
+                                  <Ionicons name="chevron-forward" size={15} color={colors.link} />
+                                </LiquidRow>
+                                <PillButton
+                                  label={t('alerts.remove')}
+                                  variant="danger"
+                                  accessibilityLabel={t('alerts.removeToken', { symbol: rule.symbol })}
+                                  onPress={async () => {
+                                    const next = await deleteAlertRule(rule.id)
+                                    setAlerts(next)
+                                  }}
+                                />
+                              </View>
+                            ))}
+                          </View>
+                        </View>
+                      )}
+                    </>
+                  )}
+
+                  {tab.id === 'wallet' && (
+                    <>
+                      <View style={[surfaces.card, styles.card]}>
+                        <View style={styles.cardHeading}>
+                          <View style={[styles.glyphTile, { backgroundColor: colors.blueTileBg }]}>
+                            <Ionicons name="wallet-outline" size={23} color={colors.blue} />
+                          </View>
+                          <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.ink }]}>
+                            {t('wallet.adapter')}
+                          </Text>
+                        </View>
+                        <Text style={[styles.body, { color: colors.muted }]}>{t('wallet.adapterDescription')}</Text>
+
+                        <LiquidSegmentedControl
+                          segments={networks.map((net) => ({
+                            id: net.id,
+                            label: networkLabel(net, t, true),
+                            accessibilityLabel: networkLabel(net, t),
+                          }))}
+                          selectedIndex={Math.max(
+                            0,
+                            networks.findIndex((net) => net.id === selectedNetwork.id),
+                          )}
+                          onSelect={(index) => setSelectedNetwork(networks[index])}
+                        />
+
+                        {!walletAddress ? (
+                          <PillButton
+                            label={t(walletBusy ? 'wallet.connecting' : 'wallet.connectWallet')}
+                            icon="wallet-outline"
+                            busy={walletBusy}
+                            onPress={handleMwaConnect}
+                          />
+                        ) : (
+                          <>
+                            <View style={[surfaces.inset, styles.balancePanel]}>
+                              <Text style={[styles.meta, { color: colors.muted }]}>
+                                {networkLabel(selectedNetwork, t)}
+                              </Text>
+                              <Text style={[styles.balance, { color: colors.ink }]}>
+                                {walletBalanceSol !== null
+                                  ? `${walletBalanceSol.toFixed(4)} SOL`
+                                  : t('wallet.loadingBalance')}
+                              </Text>
+                              <Text
+                                selectable
+                                accessibilityLabel={t('wallet.address')}
+                                style={[styles.address, { color: colors.muted }]}
+                              >
+                                {walletAddress}
+                              </Text>
+                              <CopyWalletAddress key={walletAddress} address={walletAddress} />
+                            </View>
+                            <View style={[styles.seekerPanel, { backgroundColor: colors.seekerPanelBg }]}>
+                              <View style={[styles.glyphTile, { backgroundColor: colors.mintTileBg }]}>
+                                <Ionicons
+                                  name={seekerBadge?.hasSeekerGenesisToken ? 'shield-checkmark' : 'shield-outline'}
+                                  size={23}
+                                  color={colors.green}
+                                />
+                              </View>
+                              <View style={styles.rowDetails}>
+                                <Text style={[styles.rowTitle, { color: colors.ink }]}>
+                                  {t(
+                                    seekerBadge?.hasSeekerGenesisToken ? 'wallet.seekerVerified' : 'wallet.seekerCheck',
+                                  )}
+                                </Text>
+                                <Text style={[styles.meta, { color: colors.muted }]}>
+                                  {seekerBadge
+                                    ? t('wallet.seekerDetails', {
+                                        tier: t(
+                                          seekerBadge.hasSeekerGenesisToken
+                                            ? 'wallet.seekerTier'
+                                            : 'wallet.standardTier',
+                                        ),
+                                        count: seekerBadge.token2022Count,
+                                      })
+                                    : t('wallet.seekerChecking')}
+                                </Text>
+                              </View>
+                            </View>
+
+                            <View style={styles.actionRow}>
+                              <PillButton
+                                label={t('wallet.sign')}
+                                disabled={walletBusy}
+                                style={styles.action}
+                                onPress={handleMwaSignMessage}
+                              />
+                              <PillButton
+                                label={t('wallet.sendMemo')}
+                                variant="ink"
+                                disabled={walletBusy}
+                                style={styles.action}
+                                onPress={handleMwaMemoPing}
+                              />
+                            </View>
+                            <PillButton
+                              label={t('wallet.disconnect')}
+                              variant="danger"
+                              disabled={walletBusy}
+                              onPress={async () => {
+                                await disconnect()
+                                setWalletMsg({ key: 'wallet.disconnected' })
+                              }}
+                            />
+                          </>
+                        )}
+
+                        {walletMsg ? (
+                          <Text style={[styles.statusText, { color: colors.link }]} accessibilityLiveRegion="polite">
+                            {t(walletMsg.key, walletMsg.values)}
+                          </Text>
+                        ) : null}
+                        <AttributionPill />
+                      </View>
+
+                      <View style={[surfaces.card, styles.card]}>
+                        <View style={styles.cardHeading}>
+                          <View style={[styles.glyphTile, { backgroundColor: colors.blueTileBg }]}>
+                            <Ionicons
+                              name={isDark ? 'moon-outline' : 'sunny-outline'}
+                              size={23}
+                              color={isDark ? '#FCD34D' : colors.blue}
+                            />
+                          </View>
+                          <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.ink }]}>
+                            {t('theme.title')}
+                          </Text>
+                        </View>
+                        <LiquidSegmentedControl
+                          segments={themeSegments}
+                          selectedIndex={themeIndex}
+                          onSelect={selectAppearance}
+                        />
+                      </View>
+
+                      <View style={[surfaces.card, styles.card]}>
+                        <View style={styles.cardHeading}>
+                          <View style={[styles.glyphTile, { backgroundColor: colors.blueTileBg }]}>
+                            <Ionicons name="globe-outline" size={23} color={colors.blue} />
+                          </View>
+                          <View style={styles.rowDetails}>
+                            <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.ink }]}>
+                              {t('language.title')}
+                            </Text>
+                            <Text style={[styles.meta, { color: colors.muted }]}>{activeLanguage.nativeName}</Text>
+                          </View>
+                        </View>
+                        <LiquidSegmentedControl
+                          segments={languageSegments}
+                          selectedIndex={languageIndex}
+                          onSelect={selectLanguage}
+                        />
+                      </View>
+
+                      <View style={[surfaces.card, styles.card]}>
+                        <Text accessibilityRole="header" style={[styles.cardTitle, { color: colors.ink }]}>
+                          {t('wallet.proxyTitle')}
+                        </Text>
+                        <Text style={[styles.body, { color: colors.muted }]}>{t('wallet.proxyDescription')}</Text>
+                        <View style={styles.proxyRow}>
+                          <TextInput
+                            value={proxyUrlDraft}
+                            onChangeText={setProxyUrlDraft}
+                            accessibilityLabel={t('wallet.proxyUrl')}
+                            placeholder={t('wallet.proxyUrl')}
+                            placeholderTextColor={colors.muted}
+                            selectionColor={colors.blue}
+                            autoCapitalize="none"
+                            autoCorrect={false}
+                            keyboardType="url"
+                            style={[surfaces.inset, styles.proxyInput, { color: colors.ink }]}
+                          />
+                          <PillButton
+                            label={t('wallet.save')}
+                            onPress={async () => {
+                              Keyboard.dismiss()
+                              await setActiveProxyUrl(proxyUrlDraft)
+                              setProxySaved(true)
+                              setTimeout(() => setProxySaved(false), 2000)
+                            }}
+                          />
+                        </View>
+                        {proxySaved ? (
+                          <Text style={[styles.statusText, { color: colors.link }]} accessibilityLiveRegion="polite">
+                            {t('wallet.proxySaved')}
+                          </Text>
+                        ) : null}
+                      </View>
+                    </>
+                  )}
+                </View>
+              </View>
+            </ScrollView>
+          </TabPage>
+        ))}
       </GlassBackdropSource>
 
       <AndroidGlassView
@@ -1052,6 +1090,8 @@ export default function HomeScreen() {
       >
         <AndroidGlassTabs
           {...screenGlass}
+          refraction={false}
+          blurRadius={5.5}
           accentColor={colors.link}
           selectedIndex={tabIndex}
           onTabSelected={handleTabSelect}
@@ -1059,7 +1099,7 @@ export default function HomeScreen() {
         >
           {tabs.map(({ id, label, icon, selectedIcon }, index) => {
             const selected = tabIndex === index
-            const color = selected ? colors.link : colors.ink
+            const color = selected && Platform.OS !== 'android' ? colors.link : colors.ink
             const text = t(label)
             return (
               <View
@@ -1087,6 +1127,8 @@ export default function HomeScreen() {
         </AndroidGlassTabs>
         <AndroidGlassView
           {...screenGlass}
+          refraction={false}
+          blurRadius={4.5}
           cornerRadius={999}
           interactive
           accessible
@@ -1138,7 +1180,6 @@ function CopyWalletAddress({ address }: { address: string }) {
 }
 
 type ScanHeroProps = {
-  active: boolean
   mintInput: string
   onChangeMint: (value: string) => void
   onScan: () => void
@@ -1147,14 +1188,14 @@ type ScanHeroProps = {
   showArtwork: boolean
 }
 
-function ScanHero({ active, mintInput, onChangeMint, onScan, onOpenCamera, onLayout, showArtwork }: ScanHeroProps) {
+function ScanHero({ mintInput, onChangeMint, onScan, onOpenCamera, onLayout, showArtwork }: ScanHeroProps) {
   const { t } = useI18n()
   const { colors } = useAppTheme()
   const breath = useSharedValue(0)
   const lensMotion = useAnimatedStyle(() => ({ transform: [{ scale: 1 + 0.028 * breath.get() }] }))
 
   useEffect(() => {
-    if (!active || !showArtwork) return
+    if (!showArtwork) return
     breath.set(
       withRepeat(
         withTiming(1, { duration: 2250, easing: Easing.inOut(Easing.sin) }),
@@ -1165,7 +1206,7 @@ function ScanHero({ active, mintInput, onChangeMint, onScan, onOpenCamera, onLay
       ),
     )
     return () => cancelAnimation(breath)
-  }, [active, breath, showArtwork])
+  }, [breath, showArtwork])
 
   return (
     <View style={[styles.hero, { backgroundColor: colors.heroBg }]} onLayout={onLayout}>

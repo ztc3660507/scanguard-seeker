@@ -281,7 +281,9 @@ export function QrScannerModal({ onClose, onMintScanned }: QrScannerModalProps) 
               />
               <Text
                 style={[styles.hint, errorKey && styles.error]}
-                numberOfLines={2}
+                numberOfLines={errorKey ? 2 : 1}
+                adjustsFontSizeToFit={!errorKey}
+                minimumFontScale={0.82}
                 ellipsizeMode="tail"
                 accessibilityLiveRegion="polite"
                 maxFontSizeMultiplier={1.3}

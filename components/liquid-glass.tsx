@@ -1,7 +1,6 @@
 import { type ComponentProps, useCallback, useEffect, useMemo } from 'react'
 import {
   ActivityIndicator,
-  Platform,
   StyleSheet,
   Text,
   View,
@@ -13,10 +12,17 @@ import {
 } from 'react-native'
 import Ionicons from '@expo/vector-icons/Ionicons'
 import * as Haptics from 'expo-haptics'
+import { LinearGradient } from 'expo-linear-gradient'
 import * as WebBrowser from 'expo-web-browser'
-import { AndroidGlassTabs } from 'expo-android-glass-view'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
-import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated'
+import Animated, {
+  type SharedValue,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { lightPalette, useAppTheme } from '@/lib/theme'
 
@@ -342,87 +348,53 @@ type SegmentedControlProps = {
   segments: readonly { id: string; label: string; accessibilityLabel?: string; nativeID?: string }[]
   selectedIndex: number
   onSelect: (index: number) => void
-  nativeLens?: boolean
-  frameless?: boolean
 }
 
-export function LiquidSegmentedControl(props: SegmentedControlProps) {
-  if (props.nativeLens && Platform.OS === 'android' && Number(Platform.Version) >= 33) {
-    return <NativeSegmentedControl {...props} />
-  }
-  return <AnimatedSegmentedControl {...props} />
-}
+const segmentPadding = 4
+const segmentSnap = { damping: 19, stiffness: 340, mass: 0.7 }
 
 function SegmentLabel({
-  segment,
-  selected,
-  onSelect,
+  label,
+  index,
+  color,
+  position,
+  press,
 }: {
-  segment: SegmentedControlProps['segments'][number]
-  selected: boolean
-  onSelect: () => void
+  label: string
+  index: number
+  color: string
+  position: SharedValue<number>
+  press: SharedValue<number>
 }) {
-  const { colors: themeColors } = useAppTheme()
+  const motion = useAnimatedStyle(() => {
+    const proximity = Math.max(0, 1 - Math.abs(index - position.get()))
+    return { transform: [{ scale: 1 + 0.13 * proximity * Math.max(0, press.get()) }] }
+  })
   return (
-    <View
-      nativeID={segment.nativeID}
-      accessible
-      accessibilityRole="tab"
-      accessibilityLabel={segment.accessibilityLabel ?? segment.label}
-      accessibilityState={{ selected }}
-      accessibilityActions={[{ name: 'activate' }]}
-      onAccessibilityAction={onSelect}
-      style={styles.framelessSegment}
+    <Animated.Text
+      style={[styles.segmentLabel, { color }, motion]}
+      maxFontSizeMultiplier={1.25}
+      numberOfLines={1}
+      adjustsFontSizeToFit
     >
-      <Text
-        style={[styles.segmentLabel, { color: selected ? themeColors.link : themeColors.ink }]}
-        maxFontSizeMultiplier={1.25}
-        numberOfLines={1}
-        adjustsFontSizeToFit
-      >
-        {segment.label}
-      </Text>
-    </View>
+      {label}
+    </Animated.Text>
   )
 }
 
-function NativeSegmentedControl({ segments, selectedIndex, onSelect }: SegmentedControlProps) {
-  const { colors: themeColors } = useAppTheme()
-  return (
-    <AndroidGlassTabs
-      {...themeColors.segmentedGlass}
-      frameless
-      backdropSource="wallet-ambient"
-      lensBackdropColor={themeColors.cardBg}
-      selectedIndex={selectedIndex}
-      onTabSelected={onSelect}
-      style={[styles.framelessTrack, segments.length === 2 && styles.twoSegmentTrack, styles.transparentTrack]}
-    >
-      {segments.map((segment, index) => (
-        <SegmentLabel
-          key={segment.id}
-          segment={segment}
-          selected={index === selectedIndex}
-          onSelect={() => onSelect(index)}
-        />
-      ))}
-    </AndroidGlassTabs>
-  )
-}
-
-function AnimatedSegmentedControl({ segments, selectedIndex, onSelect, frameless }: SegmentedControlProps) {
-  const { isDark } = useAppTheme()
+export function LiquidSegmentedControl({ segments, selectedIndex, onSelect }: SegmentedControlProps) {
+  const { colors: themeColors, isDark } = useAppTheme()
+  const reducedMotion = useReducedMotion()
   const count = Math.max(1, segments.length)
   const barWidth = useSharedValue(0)
   const activePos = useSharedValue(selectedIndex)
   const pressing = useSharedValue(0)
-  const barLeanX = useSharedValue(0)
-  const barLeanY = useSharedValue(0)
+  const stretch = useSharedValue(0)
   const lastHovered = useSharedValue(selectedIndex)
 
   useEffect(() => {
-    activePos.set(withSpring(selectedIndex, { damping: 17, stiffness: 320, mass: 0.72 }))
-  }, [activePos, selectedIndex])
+    activePos.set(reducedMotion ? selectedIndex : withSpring(selectedIndex, segmentSnap))
+  }, [activePos, reducedMotion, selectedIndex])
 
   const commitIndex = useCallback(
     (index: number) => {
@@ -434,45 +406,45 @@ function AnimatedSegmentedControl({ segments, selectedIndex, onSelect, frameless
   )
 
   const gesture = useMemo(() => {
-    const padding = 4
     const indexFromX = (x: number) => {
       'worklet'
-      const inner = Math.max(1, barWidth.get() - padding * 2)
-      const slot = ((x - padding) / inner) * count - 0.5
+      const inner = Math.max(1, barWidth.get() - segmentPadding * 2)
+      const slot = ((x - segmentPadding) / inner) * count - 0.5
       return Math.max(0, Math.min(count - 1, slot))
     }
 
     const scrub = Gesture.Pan()
-      .activeOffsetX([-6, 6])
-      .failOffsetY([-12, 12])
+      .activeOffsetX([-10, 10])
+      .failOffsetY([-9, 9])
       .shouldCancelWhenOutside(false)
       .onTouchesDown((e) => {
         const touch = e.allTouches[0]
         if (!touch) return
-        pressing.set(withSpring(1, liquidSpring))
-        lastHovered.set(Math.round(indexFromX(touch.x)))
-        scheduleOnRN(pressHaptic)
+        const target = Math.round(indexFromX(touch.x))
+        if (!reducedMotion) pressing.set(withSpring(1, segmentSnap))
+        activePos.set(reducedMotion ? target : withSpring(target, segmentSnap))
+        lastHovered.set(target)
       })
       .onUpdate((e) => {
         const pos = indexFromX(e.x)
         activePos.set(pos)
-        barLeanX.set(Math.tanh(e.translationX / 78))
-        barLeanY.set(Math.tanh(e.translationY / 44))
+        if (!reducedMotion) stretch.set(withTiming(Math.tanh(e.velocityX / 770), { duration: 74 }))
         const hovered = Math.round(pos)
         if (hovered !== lastHovered.get()) {
           lastHovered.set(hovered)
           scheduleOnRN(pressHaptic)
         }
       })
-      .onEnd((e) => {
+      .onEnd((e, success) => {
+        if (!success) return
         const target = Math.round(indexFromX(e.x))
-        activePos.set(withSpring(target, { damping: 17, stiffness: 320, mass: 0.72 }))
+        activePos.set(reducedMotion ? target : withSpring(target, segmentSnap))
         scheduleOnRN(commitIndex, target)
       })
-      .onFinalize(() => {
-        pressing.set(withSpring(0, liquidSpring))
-        barLeanX.set(withSpring(0, liquidSpring))
-        barLeanY.set(withSpring(0, liquidSpring))
+      .onFinalize((_, success) => {
+        pressing.set(withSpring(0, segmentSnap))
+        stretch.set(withSpring(0, segmentSnap))
+        if (!success) activePos.set(reducedMotion ? selectedIndex : withSpring(selectedIndex, segmentSnap))
       })
 
     const tap = Gesture.Tap()
@@ -480,77 +452,74 @@ function AnimatedSegmentedControl({ segments, selectedIndex, onSelect, frameless
       .onEnd((e, success) => {
         if (!success) return
         const target = Math.round(indexFromX(e.x))
-        activePos.set(withSpring(target, { damping: 17, stiffness: 320, mass: 0.72 }))
+        activePos.set(reducedMotion ? target : withSpring(target, segmentSnap))
         scheduleOnRN(commitIndex, target)
       })
 
     return Gesture.Race(scrub, tap)
-  }, [activePos, barLeanX, barLeanY, barWidth, commitIndex, count, lastHovered, pressing])
+  }, [activePos, barWidth, commitIndex, count, lastHovered, pressing, reducedMotion, selectedIndex, stretch])
 
-  const trackMotion = useAnimatedStyle(() => {
-    const lx = barLeanX.get()
-    const ly = barLeanY.get()
-    const swell = 1 + pressing.get() * 0.014
+  const pillStyle = useAnimatedStyle(() => {
+    const slotWidth = Math.max(0, barWidth.get() - segmentPadding * 2) / count
+    const press = Math.max(0, pressing.get())
+    const lean = stretch.get()
+    const speed = Math.abs(lean)
     return {
+      width: slotWidth,
       transform: [
-        { translateX: lx * 3.5 },
-        { translateY: ly * 2.5 },
-        { scaleX: swell + Math.abs(lx) * 0.016 },
-        { scaleY: swell + Math.abs(ly) * 0.022 - Math.abs(lx) * 0.008 },
+        { translateX: activePos.get() * slotWidth - lean * 3 },
+        { scaleX: 1 + press * (0.065 + 0.13 * speed) },
+        { scaleY: 1 + press * (0.19 - 0.09 * speed) },
       ],
     }
   })
-
-  const pillStyle = useAnimatedStyle(() => {
-    const padding = 4
-    const inner = Math.max(0, barWidth.get() - padding * 2)
-    const slotW = inner / count
-    const swellX = 1 + pressing.get() * 0.06
-    const swellY = 1 + pressing.get() * 0.1
-    return {
-      width: slotW,
-      transform: [{ translateX: activePos.get() * slotW }, { scaleX: swellX }, { scaleY: swellY }],
-    }
-  })
+  const sheenStyle = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.max(0, pressing.get())) }))
 
   return (
     <GestureDetector gesture={gesture}>
       <Animated.View
         onLayout={({ nativeEvent: { layout } }) => barWidth.set(layout.width)}
-        style={[
-          styles.framelessTrack,
-          count === 2 && styles.twoSegmentTrack,
-          {
-            backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(218,232,248,0.42)',
-            borderColor: isDark ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.82)',
-          },
-          frameless && styles.transparentTrack,
-          trackMotion,
-        ]}
+        style={[styles.framelessTrack, count === 2 && styles.twoSegmentTrack]}
       >
         <Animated.View
           pointerEvents="none"
           style={[
             styles.framelessIndicator,
             {
-              backgroundColor: isDark ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.88)',
-              borderColor: isDark ? 'rgba(255,255,255,0.28)' : '#FFFFFF',
-              boxShadow: frameless
-                ? 'none'
-                : isDark
-                  ? '0 3px 10px rgba(0,0,0,0.34)'
-                  : '0 3px 10px rgba(30,58,108,0.12)',
+              backgroundColor: isDark ? 'rgba(197,225,255,0.13)' : 'rgba(161,196,235,0.19)',
             },
             pillStyle,
           ]}
-        />
+        >
+          <Animated.View style={[styles.segmentSheen, !isDark && styles.lightSegmentSheen, sheenStyle]}>
+            <LinearGradient
+              style={StyleSheet.absoluteFill}
+              colors={isDark ? ['#B6D5F28C', '#AAC9F011', '#BCD7FF45'] : ['#FFFFFFF5', '#C8E4FF96', '#F8FCFFEC']}
+              locations={[0, 0.45, 1]}
+            />
+          </Animated.View>
+        </Animated.View>
         {segments.map((segment, index) => (
-          <SegmentLabel
+          <View
             key={segment.id}
-            segment={segment}
-            selected={index === selectedIndex}
-            onSelect={() => onSelect(index)}
-          />
+            nativeID={segment.nativeID}
+            collapsable={false}
+            accessible
+            accessibilityRole="tab"
+            accessibilityLabel={segment.accessibilityLabel ?? segment.label}
+            accessibilityState={{ selected: index === selectedIndex }}
+            accessibilityActions={[{ name: 'activate' }]}
+            onAccessibilityAction={() => onSelect(index)}
+            style={styles.framelessSegment}
+          >
+            <SegmentLabel
+              label={segment.label}
+              index={index}
+              position={activePos}
+              press={pressing}
+              color={index === selectedIndex ? themeColors.link : themeColors.ink}
+            />
+          </View>
         ))}
       </Animated.View>
     </GestureDetector>
@@ -599,9 +568,8 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 384,
     height: 48,
-    padding: 4,
+    padding: segmentPadding,
     borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
     overflow: 'visible',
@@ -609,17 +577,23 @@ const styles = StyleSheet.create({
   twoSegmentTrack: {
     maxWidth: 264,
   },
-  transparentTrack: {
-    backgroundColor: 'transparent',
-    borderWidth: 0,
-  },
   framelessIndicator: {
     position: 'absolute',
-    top: 4,
-    bottom: 4,
-    left: 4,
+    top: segmentPadding,
+    bottom: segmentPadding,
+    left: segmentPadding,
+    borderRadius: 999,
+  },
+  segmentSheen: {
+    ...StyleSheet.absoluteFill,
     borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth,
+    borderColor: '#F1F8FFC9',
+    overflow: 'hidden',
+  },
+  lightSegmentSheen: {
+    borderColor: '#93BBE8BA',
+    borderTopColor: '#FFFFFF',
   },
   framelessSegment: {
     flex: 1,

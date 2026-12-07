@@ -58,24 +58,24 @@ jobs:
 
       - name: Rename signed APK
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.9.5.apk
-          ls -lh scanguard-seeker-v1.9.5.apk
+          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.9.6.apk
+          ls -lh scanguard-seeker-v1.9.6.apk
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: scanguard-seeker-v1.9.5-apk
-          path: scanguard-seeker-v1.9.5.apk
+          name: scanguard-seeker-v1.9.6-apk
+          path: scanguard-seeker-v1.9.6.apk
 
-      - name: Publish APK to GitHub Release (v1.9.5)
+      - name: Publish APK to GitHub Release (v1.9.6)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.9.5
-          name: ScanGuard Mobile v1.9.5 (Liquid Glass polish)
+          tag_name: v1.9.6
+          name: ScanGuard Mobile v1.9.6 (Dock and Wallet polish)
           body: |
             Installable native Android APK for **ScanGuard** (Long Tail: Seeker Mobile Apps with CoinGecko Data).
-            - QR orb illumination stays inside the Dock's rounded glass.
-            - The Dock droplet gains a luminous rim and keeps the backdrop frosted through press and glide.
-            - Wallet's frameless segments regain native liquid glass and keep the theme reveal anchored to the selected segment.
+            - Continuously frosted Dock droplet with a specular sheen, spring recoil, and a 160 ms tab crossfade.
+            - Frameless, magnifying Wallet controls; both day and night reveals expand from the selected Appearance button.
+            - Single-line live camera guidance, five languages, and server-side CoinGecko requests without an API key in the APK.
             - Data by CoinGecko API
-          files: scanguard-seeker-v1.9.5.apk
+          files: scanguard-seeker-v1.9.6.apk
