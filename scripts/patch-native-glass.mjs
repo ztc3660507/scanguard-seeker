@@ -71,137 +71,6 @@ const glassTouchTargetEdit = [
     background = if (surface == 0 && !interactive && !handlesOwnPress) null else GradientDrawable().apply {`,
 ]
 
-const frostedDockEdits = [
-  [
-    `  private val droplet = GlassThumb(
-    density = resources.displayMetrics.density,
-    fill = { p ->
-      val opacity = if (theme == GlassTheme.LIGHT) 0.06f * (1f - p) + 0.02f * p else 0.14f * (1f - p) + 0.04f * p
-      val alpha = (255 * opacity).roundToInt().coerceIn(0, 255)
-      (alpha shl 24) or (theme.droplet and 0xFFFFFF)
-    },
-    shadow = false,
-  )
-`,
-    `  private val dropletSurface = DockDropletSurface(resources.displayMetrics.density)
-`,
-  ],
-  [
-    `  private val dropletFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-
-  init {`,
-    `  private val frostPath = Path()
-
-  override fun extendCaptureClip(path: Path) {
-    if (tabsCount == 0) return
-    updateDropletBounds()
-    frostPath.reset()
-    val radius = dropletRect.height() / 2f
-    frostPath.addRoundRect(dropletRect, radius, radius, Path.Direction.CW)
-    path.op(frostPath, Path.Op.UNION)
-  }
-
-  init {`,
-  ],
-  [
-    `    try {
-      applyBackdrop() // the bar's highlight follows the droplet
-    } catch (t: Throwable) {
-      Log.w(TAG, "bar frame failed", t)
-    }
-    GlassProximity.emit(this, dropletCenterX(), height / 2f, pressProgress.value)
-    invalidate()
-
-    return !(value.isAtRest`,
-    `    invalidate()
-
-    return !(value.isAtRest`,
-  ],
-  [
-    `    val progress = pressProgress.value
-`,
-    `    updateDropletBounds()
-    val radius = dropletRect.height() / 2f
-    clipPath.reset()
-    clipPath.addRoundRect(dropletRect, radius, radius, Path.Direction.CW)
-
-    val plain = canvas.save()
-    canvas.clipOutPath(clipPath)
-    super.dispatchDraw(canvas)
-    canvas.restoreToCount(plain)
-
-    if (!BackdropRecording.active) dropletSurface.draw(canvas, dropletRect, theme, pressProgress.value)
-    drawAccentCopy(canvas, dropletCenterX(), height / 2f, pressProgress.value)
-  }
-
-  private fun updateDropletBounds() {
-`,
-  ],
-  [
-    `    val r = dropletRect.height() / 2f
-
-    clipPath.reset()
-    clipPath.addRoundRect(dropletRect, r, r, Path.Direction.CW)
-
-    // The tabs (and the lab outline), except under the droplet: like LiquidBottomTabs, the
-    // droplet only shows the accent copy, never the plain tab underneath.
-    val plain = canvas.save()
-    canvas.clipOutPath(clipPath)
-    super.dispatchDraw(canvas)
-    canvas.restoreToCount(plain)
-
-    // The tabs again in the accent colour, only inside the droplet, magnified while pressed.
-    drawAccentCopy(canvas, cx, cy, progress)
-
-    // The droplet: dark capsule at rest, glass lens while pressed. On the capture path its lens
-    // bends this bar's processed backdrop and the accent copy (what lies under it here).
-    if (BackdropRecording.active) {
-      val pillColor = if (theme == GlassTheme.LIGHT) 0x16000000 else 0x22FFFFFF
-      dropletFillPaint.color = pillColor
-      canvas.drawRoundRect(dropletRect, r, r, dropletFillPaint)
-      return
-    }
-    val under: ((Canvas) -> Unit)? =
-      if (!BackdropApi.hasRenderNodeSetter && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        { c ->
-          // Sample the shared backdrop once. The bar has already drawn its own effect.
-          sourceBackdrop.draw(c)
-          drawAccentCopy(c, cx, cy, progress)
-        }
-      } else {
-        null
-      }
-    droplet.draw(canvas, cx, cy, w, h, progress, sx, sy, under)
-  }
-
-  private fun drawAccentCopy`,
-    `  }
-
-  private fun drawAccentCopy`,
-  ],
-]
-
-const frostCaptureEdits = [
-  [
-    '    get() = if (captureBlur != null) 0f else sampleMargin',
-    '    get() = if (captureBlur != null && !handlesOwnPress) 0f else sampleMargin',
-  ],
-  ['        recording.translate(-sm, -sm)', '        recording.translate(m - sm, m - sm)'],
-  [
-    `    clipPath.addRoundRect(0f, 0f, width.toFloat(), height.toFloat(), r, r, Path.Direction.CW)
-    canvas.clipPath(clipPath)`,
-    `    clipPath.addRoundRect(0f, 0f, width.toFloat(), height.toFloat(), r, r, Path.Direction.CW)
-    extendCaptureClip(clipPath)
-    canvas.clipPath(clipPath)`,
-  ],
-  [
-    '  private fun drawCapturedBackdrop(canvas: Canvas) {',
-    `  protected open fun extendCaptureClip(path: Path) = Unit
-
-  private fun drawCapturedBackdrop(canvas: Canvas) {`,
-  ],
-]
-
 const patches = [
   [
     glassTabs,
@@ -850,7 +719,7 @@ import android.view.HapticFeedbackConstants
     } catch (t: Throwable) {
       Log.w(TAG, "press frame failed", t)
     }
-    if (refraction) GlassProximity.emit(this, press.touchX, press.touchY, press.progress)
+    GlassProximity.emit(this, press.touchX, press.touchY, press.progress)
   }
 
   private var spillSource: AndroidGlassView? = null
@@ -1064,7 +933,7 @@ ${themeSnapshotBridge}
         return@AsyncFunction
       }
       activity.runOnUiThread {
-        promise.resolve(ThemeRevealOverlay.play(activity, xDp.toFloat(), yDp.toFloat(), durationMs.toLong()))
+        promise.resolve(ThemeRevealOverlay.play(activity, xDp.toFloat(), yDp.toFloat(), durationMs.toLong(), contract))
       }
     }`,
       ],
@@ -1606,44 +1475,435 @@ internal object GlassSources {`,
   ],
 ]
 
+const polishEdits = new Map([
+  [
+    `${glass}/AndroidGlassView.kt`,
+    [
+      [
+        `  val effect: String
+`,
+        `  open val effect: String
+`,
+      ],
+      [
+        `  private val effectiveBlur: Float
+`,
+        `  protected val effectiveBlur: Float
+`,
+      ],
+      [
+        `    if (BackdropRecording.active) {
+      // Avoid nesting`,
+        `    if (BackdropRecording.active && effect != "none") {
+      // Avoid nesting`,
+      ],
+      [
+        `      mode == BackdropMode.FLAT && effect != "none" -> fallbackColor ?: theme.fallback
+      labEffect != null || effect == "none" -> tintColor ?: 0`,
+        `      effect == "none" -> tintColor ?: 0
+      mode == BackdropMode.FLAT -> fallbackColor ?: theme.fallback
+      labEffect != null -> tintColor ?: 0`,
+      ],
+      [
+        '    elevation = if (labEffect == null && isFloatingGlass)',
+        '    elevation = if (effect != "none" && labEffect == null && isFloatingGlass)',
+      ],
+      [
+        '    if (mode == BackdropMode.CAPTURE) drawCapturedBackdrop(canvas)',
+        '    if (effect != "none" && mode == BackdropMode.CAPTURE) drawCapturedBackdrop(canvas)',
+      ],
+      ['  internal fun setProximityLight(source:', '  internal open fun setProximityLight(source:'],
+      ['  internal fun clearProximityLight(source:', '  internal open fun clearProximityLight(source:'],
+      [
+        `  internal val mode: BackdropMode
+    get() = when {
+      BackdropApi`,
+        `  internal val mode: BackdropMode
+    get() = when {
+      effect == "none" -> BackdropMode.FLAT
+      BackdropApi`,
+      ],
+    ],
+  ],
+  [
+    `${glass}/AndroidGlassTabs.kt`,
+    [
+      [
+        '  protected override val handlesOwnPress: Boolean get() = true',
+        `  protected override val handlesOwnPress: Boolean get() = true
+  var frameless = false
+  override val effect: String get() = if (frameless) "none" else super.effect`,
+      ],
+      [
+        `      val opacity = if (theme == GlassTheme.LIGHT) 0.06f * (1f - p) + 0.02f * p else 0.14f * (1f - p) + 0.04f * p
+      val alpha = (255 * opacity).roundToInt().coerceIn(0, 255)
+      (alpha shl 24) or (theme.droplet and 0xFFFFFF)`,
+        `      val rest = if (frameless) {
+        if (theme == GlassTheme.LIGHT) 0.85f else 0.16f
+      } else {
+        if (theme == GlassTheme.LIGHT) 0.06f else 0.14f
+      }
+      val alpha = (255 * rest * (1f - p)).roundToInt()
+      (alpha shl 24) or 0xFFFFFF`,
+      ],
+      [
+        '  private val dropletFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)',
+        `  private val dropletFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+  private val frost = GlassTabBackdrop(sourceBackdrop)
+  private val proximityRim = GlassTabRim(density)
+  private var proximitySource: AndroidGlassView? = null
+  private var proximityProgress = 0f
+  private var proximityX = 0f
+  private var proximityY = 0f
+
+  internal override fun setProximityLight(source: AndroidGlassView, progress: Float, localX: Float, localY: Float) {
+    if (frameless) return
+    if (proximitySource === source && abs(proximityProgress - progress) < 0.005f &&
+      abs(proximityX - localX) < 1f && abs(proximityY - localY) < 1f) return
+    proximitySource = source
+    proximityProgress = progress
+    proximityX = localX
+    proximityY = localY
+    invalidate()
+  }
+
+  internal override fun clearProximityLight(source: AndroidGlassView) {
+    if (proximitySource !== source) return
+    proximitySource = null
+    proximityProgress = 0f
+    invalidate()
+  }`,
+      ],
+      [
+        `    resetAnimation()
+    if (isAttachedToWindow && width > 0 && height > 0) {
+      try {
+        applyBackdrop()
+      } catch (t: Throwable) {
+        Log.w(TAG, "settling tab backdrop failed", t)
+      }
+    }
+  }`,
+        `    resetAnimation()
+  }`,
+      ],
+      [
+        `    scaleXSpring.target = PRESSED_SCALE
+    scaleYSpring.target = PRESSED_SCALE`,
+        `    val scale = if (frameless) 1.26f else PRESSED_SCALE
+    scaleXSpring.target = scale
+    scaleYSpring.target = scale`,
+      ],
+      [
+        `    try {
+      applyBackdrop() // the bar's highlight follows the droplet
+    } catch (t: Throwable) {
+      Log.w(TAG, "bar frame failed", t)
+    }
+    GlassProximity.emit(this, dropletCenterX(), height / 2f, pressProgress.value)`,
+        '    if (!frameless) GlassProximity.emit(this, dropletCenterX(), height / 2f, pressProgress.value)',
+      ],
+      [
+        `  override val highlightProgress: Float get() = pressProgress.value
+  override val highlightX: Float get() = dropletCenterX()
+  override val highlightY: Float get() = height / 2f
+
+`,
+        `  // The moving thumb and proximity rim own the highlights; the track optics stay stable.
+
+`,
+      ],
+      [
+        `    // The tabs again in the accent colour, only inside the droplet, magnified while pressed.
+    drawAccentCopy(canvas, cx, cy, progress)
+
+    // The droplet: dark capsule at rest, glass lens while pressed. On the capture path its lens
+    // bends this bar's processed backdrop and the accent copy (what lies under it here).
+    if (BackdropRecording.active) {
+      val pillColor = if (theme == GlassTheme.LIGHT) 0x16000000 else 0x22FFFFFF
+      dropletFillPaint.color = pillColor
+      canvas.drawRoundRect(dropletRect, r, r, dropletFillPaint)
+      return
+    }
+    val under: ((Canvas) -> Unit)? =
+      if (!BackdropApi.hasRenderNodeSetter && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        { c ->
+          // Sample the shared backdrop once. The bar has already drawn its own effect.
+          sourceBackdrop.draw(c)
+          drawAccentCopy(c, cx, cy, progress)
+        }
+      } else {
+        null
+      }
+    droplet.draw(canvas, cx, cy, w, h, progress, sx, sy, under)`,
+        `    if (BackdropRecording.active) {
+      // A screen capture of this row contains the plain indicator and labels.
+      dropletFillPaint.color = if (theme == GlassTheme.LIGHT) 0xD9FFFFFF.toInt() else 0x29FFFFFF
+      canvas.drawRoundRect(dropletRect, r, r, dropletFillPaint)
+      drawAccentCopy(canvas, cx, cy, 0f, clipped = true)
+      return
+    }
+    val useLens = progress > 0.01f && canvas.isHardwareAccelerated &&
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    val capturesLens = useLens && (frameless || !BackdropApi.hasRenderNodeSetter)
+    val under: ((Canvas) -> Unit)? = if (capturesLens) {
+      { recording ->
+        if (!frameless) frost.draw(recording, dropletRect, effectiveBlur * density)
+        // Inline controls sample only their own labels, while the lens is animating.
+        drawAccentCopy(recording, cx, cy, progress, clipped = false)
+      }
+    } else null
+    val lensDrawn = droplet.draw(
+      canvas, cx, cy, w, h, progress, sx, sy, under,
+      crystal = true, localLens = frameless, dark = theme != GlassTheme.LIGHT,
+      platformBlurPx = if (frameless) 0f else effectiveBlur * density,
+    )
+    if (!lensDrawn) drawAccentCopy(canvas, cx, cy, progress, clipped = true)
+    if (!frameless) {
+      val ownLight = 0.42f * progress
+      if (proximityProgress > ownLight) {
+        proximityRim.draw(canvas, width, height, proximityX, proximityY, proximityProgress)
+      } else {
+        proximityRim.draw(canvas, width, height, cx, cy - h / 2f, ownLight)
+      }
+    }`,
+      ],
+      [
+        '  private fun drawAccentCopy(canvas: Canvas, cx: Float, cy: Float, progress: Float) {',
+        '  private fun drawAccentCopy(canvas: Canvas, cx: Float, cy: Float, progress: Float, clipped: Boolean) {',
+      ],
+      [
+        `    canvas.clipPath(clipPath)
+    val magnify`,
+        `    if (clipped) canvas.clipPath(clipPath)
+    val magnify`,
+      ],
+      [
+        `    removeCallbacks(dispatchSelection)
+    cancelGesture()
+    lastSelectedIndexProp`,
+        `    removeCallbacks(dispatchSelection)
+    cancelGesture()
+    proximitySource = null
+    proximityProgress = 0f
+    lastSelectedIndexProp`,
+      ],
+      [
+        `import android.os.Build
+import android.util.Log
+import android.view.MotionEvent`,
+        `import android.os.Build
+import android.view.MotionEvent`,
+      ],
+      [
+        `  private companion object {
+    const val TAG = "GlassTabs"
+    const val PADDING_DP`,
+        `  private companion object {
+    const val PADDING_DP`,
+      ],
+    ],
+  ],
+  [
+    `${glass}/GlassThumb.kt`,
+    [
+      [
+        `    under: ((Canvas) -> Unit)? = null,
+  ) {
+    val node = node ?: return
+    if (!canvas.isHardwareAccelerated) return`,
+        `    under: ((Canvas) -> Unit)? = null,
+    crystal: Boolean = false,
+    localLens: Boolean = false,
+    dark: Boolean = false,
+    platformBlurPx: Float = 0f,
+  ): Boolean {
+    val node = node ?: return false
+    if (!canvas.isHardwareAccelerated) return false`,
+      ],
+      [
+        '    if (under != null && !BackdropApi.hasRenderNodeSetter) drawLens(canvas, cx, cy, w, h, iw, ih, progress, sx, sy, under)',
+        `    val lensDrawn = under != null && (localLens || !BackdropApi.hasRenderNodeSetter) &&
+      drawLens(canvas, cx, cy, w, h, iw, ih, progress, sx, sy, under, crystal, localLens, dark)`,
+      ],
+      [
+        `    if (BackdropApi.hasRenderNodeSetter) applyPlatformBackdrop(node, w, h, progress)
+    canvas.drawRenderNode(node)
+  }`,
+        `    if (!localLens && BackdropApi.hasRenderNodeSetter) {
+      applyPlatformBackdrop(node, w, h, progress, crystal, dark, platformBlurPx)
+    }
+    canvas.drawRenderNode(node)
+    return lensDrawn
+  }`,
+      ],
+      [
+        `    progress: Float, sx: Float, sy: Float, under: (Canvas) -> Unit,
+  ) {
+    val lens = lensNode ?: return
+    if (progress <= 0.01f || effectFailed) return
+    val effect = liquid(w, h, progress) ?: return`,
+        `    progress: Float, sx: Float, sy: Float, under: (Canvas) -> Unit,
+    crystal: Boolean, localLens: Boolean, dark: Boolean,
+  ): Boolean {
+    val lens = lensNode ?: return false
+    if (progress <= 0.01f || effectFailed) return false
+    val effect = liquid(w, h, progress, crystal, localLens, dark) ?: return false`,
+      ],
+      [
+        `    canvas.drawRenderNode(lens)
+  }
+
+  private fun liquid(w: Float, h: Float, progress: Float) = try {`,
+        `    canvas.drawRenderNode(lens)
+    return true
+  }
+
+  private fun liquid(
+    w: Float, h: Float, progress: Float, crystal: Boolean, localLens: Boolean, dark: Boolean,
+    blurPx: Float = 0f,
+  ) = try {`,
+      ],
+      [
+        `        name = "liquid",
+        radius = 0f,`,
+        `        name = if (blurPx > 0f) "liquid-blur" else "liquid",
+        radius = blurPx,`,
+      ],
+      ['          "dispersion" to 0.0003f,', '          "dispersion" to if (crystal) 0.0028f else 0.0003f,'],
+      [
+        `          "ringStrength" to 0.18f,
+        ),`,
+        `          "ringStrength" to if (crystal) 0.32f else 0.18f,
+          "tintR" to if (dark) 0.89f else 1f,
+          "tintG" to if (dark) 0.95f else 0.99f,
+          "tintB" to 1f,
+          "tintA" to if (!crystal) 0f else if (dark) 0.07f else 0.16f,
+          "localFrost" to if (!localLens) 0f else if (dark) 0.18f else 0.65f,
+        ),`,
+      ],
+      [
+        `  private fun applyPlatformBackdrop(node: RenderNode, w: Float, h: Float, progress: Float) {
+    if (effectFailed) return
+    try {
+      BackdropApi.set(node, if (progress > 0.01f) liquid(w, h, progress) else null)`,
+        `  private fun applyPlatformBackdrop(
+    node: RenderNode, w: Float, h: Float, progress: Float, crystal: Boolean, dark: Boolean, blurPx: Float,
+  ) {
+    if (effectFailed) return
+    try {
+      val effect = if (progress > 0.01f) liquid(w, h, progress, crystal, false, dark, blurPx) else null
+      BackdropApi.set(node, effect)`,
+      ],
+    ],
+  ],
+  [
+    `${glass}/LiquidGlassShader.kt`,
+    [
+      [
+        `    "lensXRatio" to 1f,
+`,
+        `    "lensXRatio" to 1f,
+    "localFrost" to 0f,
+`,
+      ],
+      [
+        `    uniform float lensXRatio;
+`,
+        `    uniform float lensXRatio;
+    uniform float localFrost;
+`,
+      ],
+      [
+        '      return half4(samplePage(redLookup).r, samplePage(bentLookup).g, samplePage(blueLookup).b, 1.0);',
+        `      half4 red = samplePage(redLookup);
+      half4 green = samplePage(bentLookup);
+      half4 blue = samplePage(blueLookup);
+      return half4(red.r, green.g, blue.b, max(red.a, max(green.a, blue.a)));`,
+      ],
+      [
+        '      if (edgeDistance < -max(lensRefraction, ringBand) && glassCoverage >= 1.0 && opacity >= 1.0) {',
+        `      if (localFrost == 0.0 && edgeDistance < -max(lensRefraction, ringBand) &&
+          glassCoverage >= 1.0 && opacity >= 1.0) {`,
+      ],
+      [
+        `      float3 backdrop = float3(refracted.rgb);
+`,
+        `      // A local row provides premultiplied label pixels over transparent sampling space.
+      // Put the refracted labels over the crystal sheen so the card is still visible through it.
+      if (localFrost > 0.0) {
+        float4 labelSample = float4(refracted);
+        float frostAlpha = clamp(localFrost + edgeLight + shine + rim, 0.0, 1.0);
+        float frostBehindLabel = frostAlpha * (1.0 - labelSample.a);
+        float3 frostColor = float3(tintR, tintG, tintB);
+        half4 glass = half4(half3(labelSample.rgb + frostColor * frostBehindLabel), half(labelSample.a + frostBehindLabel));
+        return mix(content.eval(coord), glass, half(smoothstep(0.0, 1.0, glassCoverage) * opacity));
+      }
+
+      float3 backdrop = float3(refracted.rgb);
+`,
+      ],
+    ],
+  ],
+  [
+    `${glass}/ExpoAndroidGlassViewModule.kt`,
+    [
+      [
+        '      Prop("tabsCount")',
+        `      Prop("frameless") { view: AndroidGlassTabs, value: Boolean? -> view.frameless = value ?: false }
+      Prop("tabsCount")`,
+      ],
+      [
+        '        promise.resolve(ThemeRevealOverlay.play(activity, xDp.toFloat(), yDp.toFloat(), durationMs.toLong(), contract))',
+        `        ThemeRevealOverlay.play(activity, xDp.toFloat(), yDp.toFloat(), durationMs.toLong(), contract) { finished ->
+          promise.resolve(finished)
+        }`,
+      ],
+    ],
+  ],
+  [
+    'expo-android-glass-view/src/AndroidGlassView.types.ts',
+    [
+      [
+        `  selectedIndex?: number;
+`,
+        `  selectedIndex?: number;
+  /** Inline indicator and pressed lens over the row’s own labels, with no outer track. */
+  frameless?: boolean;
+`,
+      ],
+    ],
+  ],
+  [
+    'expo-android-glass-view/build/AndroidGlassView.types.d.ts',
+    [
+      [
+        `    selectedIndex?: number;
+`,
+        `    selectedIndex?: number;
+    /** Inline indicator and pressed lens over the row’s own labels, with no outer track. */
+    frameless?: boolean;
+`,
+      ],
+    ],
+  ],
+])
+
 function planPatch([path, edits]) {
   const file = new URL(`../node_modules/${path}`, import.meta.url)
   const original = readFileSync(file, 'utf8')
   const normalized = original.replaceAll('\r\n', '\n')
   // Upgrade the bridge in installations already patched by v1.9.1.
   let content = path === glassModule ? normalized.replace(previousThemeSnapshotBridge, themeSnapshotBridge) : normalized
-  if (path === glassModule) {
-    content = content.replace('yDp.toFloat(), durationMs.toLong(), contract))', 'yDp.toFloat(), durationMs.toLong()))')
-  }
-  if (path === glassView) {
-    content = content.replace('if (handlesOwnPress || !chain || sigma', 'if (!chain || sigma')
-    if (content.includes('extendCaptureClip(clipPath)') && !content.includes('recording.translate(m - sm, m - sm)')) {
-      content = applyEdits(path, content, frostCaptureEdits.slice(0, 2))
-    }
-    content = content.replace(
-      '\n    GlassProximity.emit(this, press.touchX, press.touchY, press.progress)',
-      '\n    if (refraction) GlassProximity.emit(this, press.touchX, press.touchY, press.progress)',
-    )
-  }
-  if (path === glassTabs && content.includes('private val dropletSurface = DockDropletSurface')) {
-    return { path, file, changed: false, content: original }
-  }
   const dockEdits = path === glassTabs ? edits.map(([before, after]) => [before, restoreDockTapMotion(after)]) : edits
   if (path === glassTabs && content.includes('  private fun finishGesture() {')) content = restoreDockTapMotion(content)
-  content = applyEdits(path, content, dockEdits)
-  if (path === glassView) {
-    content = applyEdits(path, content, [glassTouchTargetEdit])
-    content = applyEdits(path, content, frostCaptureEdits)
+  const polish = polishEdits.get(path)
+  // Recognize an already-polished module before validating the older anchors it replaces.
+  if (!polish || !polish.every(([, after]) => content.includes(after))) {
+    content = applyEdits(path, content, dockEdits)
+    if (path === glassView) content = applyEdits(path, content, [glassTouchTargetEdit])
   }
-  if (path === glassTabs) {
-    for (const [before, after] of frostedDockEdits) {
-      const start = content.indexOf(before)
-      if (start === -1 || content.indexOf(before, start + 1) !== -1) {
-        throw new Error(path + ': unrecognized Dock source: ' + before.trim().split('\n')[0])
-      }
-      content = content.slice(0, start) + after + content.slice(start + before.length)
-    }
-  }
+  if (polish) content = applyEdits(path, content, polish)
   return {
     path,
     file,
@@ -1676,11 +1936,15 @@ function applyEdits(path, content, edits) {
   return content
 }
 
-const plan = patches.map(planPatch)
+const baselinePaths = new Set(patches.map(([path]) => path))
+const plan = [
+  ...patches,
+  ...[...polishEdits.keys()].filter((path) => !baselinePaths.has(path)).map((path) => [path, []]),
+].map(planPatch)
 const extraFiles = [
-  ['DockDropletSurface.kt', new URL('../node_modules/' + glass + '/DockDropletSurface.kt', import.meta.url)],
   ['GlassCameraFrames.kt', new URL(`../node_modules/${camera}/analyzers/GlassCameraFrames.kt`, import.meta.url)],
   ['ThemeRevealOverlay.kt', new URL(`../node_modules/${glass}/ThemeRevealOverlay.kt`, import.meta.url)],
+  ['GlassTabBackdrop.kt', new URL(`../node_modules/${glass}/GlassTabBackdrop.kt`, import.meta.url)],
   ['GlassProximity.kt', new URL(`../node_modules/${glass}/GlassProximity.kt`, import.meta.url)],
 ]
 for (const { path, file, changed, content } of plan) {

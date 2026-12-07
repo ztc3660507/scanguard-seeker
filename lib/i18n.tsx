@@ -861,11 +861,11 @@ const messages = {
     es: 'Linterna del escáner',
   },
   'camera.align': {
-    en: 'Align the QR code in frame',
+    en: 'Align the QR code inside the frame',
     zh: '将二维码对准扫描框',
     ja: 'QR コードを枠内に合わせてください',
     ko: 'QR 코드를 프레임 안에 맞추세요',
-    es: 'Alinea el código QR en el marco',
+    es: 'Coloca el código QR dentro del marco',
   },
   'camera.starting': {
     en: 'Starting camera…',

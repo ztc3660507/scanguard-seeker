@@ -2,7 +2,7 @@
   "expo": {
     "name": "ScanGuard",
     "slug": "scanguard-seeker",
-    "version": "1.9.6",
+    "version": "1.9.7",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "scanguard",
@@ -12,7 +12,7 @@
       "supportsTablet": true
     },
     "android": {
-      "versionCode": 20,
+      "versionCode": 21,
       "edgeToEdgeEnabled": true,
       "adaptiveIcon": {
         "backgroundColor": "#090D12",

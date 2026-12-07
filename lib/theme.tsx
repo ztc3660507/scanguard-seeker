@@ -11,6 +11,7 @@ import {
   useMemo,
   useRef,
   useState,
+  startTransition,
 } from 'react'
 import { AccessibilityInfo, Dimensions, Platform, StyleSheet, useColorScheme } from 'react-native'
 
@@ -317,18 +318,33 @@ type ThemeContextValue = {
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null)
+const BackgroundThemeContext = createContext<ThemeContextValue | null>(null)
 
 export function ThemeProvider({ children }: PropsWithChildren) {
   const systemScheme = useColorScheme()
   const [preference, setPreferenceState] = useState<ThemePreference>('system')
   const userSelected = useRef(false)
   const reducedMotionRef = useRef(false)
-  const revealSeq = useRef(0)
-  const pendingReveal = useRef<{
-    preference: ThemePreference
-    module: RevealNativeModule
-    origin?: RevealOrigin
+  const currentTheme = useRef<ThemeContextValue | null>(null)
+  const capturing = useRef(false)
+  const [reveal, setReveal] = useState<{
+    previous: ThemeContextValue
+    play: () => Promise<boolean>
   } | null>(null)
+
+  useLayoutEffect(() => {
+    if (!reveal) return
+    const frame = requestAnimationFrame(() => {
+      void reveal
+        .play()
+        .catch(() => false)
+        .finally(() => {
+          capturing.current = false
+          startTransition(() => setReveal((active) => (active === reveal ? null : active)))
+        })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [reveal])
 
   useEffect(() => {
     let active = true
@@ -366,25 +382,13 @@ export function ThemeProvider({ children }: PropsWithChildren) {
   const isDark = resolvedTheme === 'dark'
   const palette = isDark ? darkPalette : lightPalette
 
-  useLayoutEffect(() => {
-    const pending = pendingReveal.current
-    if (!pending || pending.preference !== preference) return
-    pendingReveal.current = null
-    const win = Dimensions.get('window')
-    const point = pending.origin && 'x' in pending.origin ? pending.origin : undefined
-    pending.module
-      .playCircularReveal?.(point?.x ?? win.width / 2, point?.y ?? win.height * 0.25, 405, false)
-      .catch(() => {})
-  }, [preference])
-
   const applyWithTelegramReveal = useCallback(
     async (nextPref: ThemePreference, origin?: RevealOrigin) => {
       const nextResolved: ResolvedTheme =
         nextPref === 'system' ? (systemScheme === 'dark' ? 'dark' : 'light') : nextPref
 
+      if (capturing.current) return
       userSelected.current = true
-      const seq = ++revealSeq.current
-      pendingReveal.current = null
       AsyncStorage.setItem(themeStorageKey, nextPref).catch(() => {})
 
       if (nextResolved === resolvedTheme) {
@@ -396,26 +400,39 @@ export function ThemeProvider({ children }: PropsWithChildren) {
 
       const nativeReveal = getRevealModule()
       const reduced = reducedMotionRef.current
+      const previous = currentTheme.current
 
       if (
         Platform.OS === 'android' &&
         !reduced &&
+        previous &&
         nativeReveal?.captureThemeSnapshot &&
         nativeReveal?.playCircularReveal
       ) {
+        capturing.current = true
         try {
           const originNativeId = origin && 'nativeID' in origin ? origin.nativeID : null
           const captured = await nativeReveal.captureThemeSnapshot(originNativeId)
-          if (seq !== revealSeq.current) return
           if (captured) {
-            pendingReveal.current = { preference: nextPref, module: nativeReveal, origin }
+            const win = Dimensions.get('window')
+            const point = origin && 'x' in origin ? origin : undefined
+            const x = point?.x ?? win.width / 2
+            const y = point?.y ?? win.height * 0.25
+            const play = nativeReveal.playCircularReveal
+            setReveal({
+              previous,
+              play: () => play(x, y, 600, false),
+            })
+            setPreferenceState(nextPref)
+            return
           }
         } catch {
           // Fall back to direct state update.
         }
+        capturing.current = false
       }
 
-      if (seq === revealSeq.current) setPreferenceState(nextPref)
+      setPreferenceState(nextPref)
     },
     [resolvedTheme, systemScheme],
   )
@@ -468,6 +485,24 @@ export function ThemeProvider({ children }: PropsWithChildren) {
     [isDark, palette, preference, resolvedTheme, setPreference, surfaces, toggleQuickTheme],
   )
 
+  useLayoutEffect(() => {
+    currentTheme.current = value
+  }, [value])
+
+  return (
+    <ThemeContext.Provider value={value}>
+      <BackgroundThemeContext.Provider value={reveal?.previous ?? value}>{children}</BackgroundThemeContext.Provider>
+    </ThemeContext.Provider>
+  )
+}
+
+export function useBackgroundTheme() {
+  const theme = useContext(BackgroundThemeContext)
+  if (!theme) throw new Error('useBackgroundTheme must be used inside ThemeProvider')
+  return theme
+}
+
+export function TabThemeProvider({ value, children }: PropsWithChildren<{ value: ThemeContextValue }>) {
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
 }
 

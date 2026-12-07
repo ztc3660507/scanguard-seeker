@@ -58,24 +58,26 @@ jobs:
 
       - name: Rename signed APK
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.9.6.apk
-          ls -lh scanguard-seeker-v1.9.6.apk
+          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.9.7.apk
+          ls -lh scanguard-seeker-v1.9.7.apk
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: scanguard-seeker-v1.9.6-apk
-          path: scanguard-seeker-v1.9.6.apk
+          name: scanguard-seeker-v1.9.7-apk
+          path: scanguard-seeker-v1.9.7.apk
 
-      - name: Publish APK to GitHub Release (v1.9.6)
+      - name: Publish APK to GitHub Release (v1.9.7)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.9.6
-          name: ScanGuard Mobile v1.9.6 (Dock and Wallet polish)
+          tag_name: v1.9.7
+          name: ScanGuard Mobile v1.9.7 (Liquid-glass polish)
           body: |
             Installable native Android APK for **ScanGuard** (Long Tail: Seeker Mobile Apps with CoinGecko Data).
-            - Continuously frosted Dock droplet with a specular sheen, spring recoil, and a 160 ms tab crossfade.
-            - Frameless, magnifying Wallet controls; both day and night reveals expand from the selected Appearance button.
-            - Single-line live camera guidance, five languages, and server-side CoinGecko requests without an API key in the APK.
+            - **Wallet and Alerts open during startup and while a scan is loading.** The native Dock receives touches over the token cards and trending rows behind it.
+            - **Liquid-glass Dock and scanner orb.** The Dock lens refracts a softly frosted backdrop, with a clipped proximity highlight beside the orb.
+            - **Wallet appearance.** The circular reveal follows the selected System, Light, or Dark segment after scrolling and uses a 0.35x `PixelCopy` snapshot.
+            - Frameless Wallet controls use local AGSL magnification. The three pages crossfade in 160 ms. Live camera AGSL and five-language localization remain available.
+            - CoinGecko requests use the server-side proxy. The APK contains no CoinGecko API key.
             - Data by CoinGecko API
-          files: scanguard-seeker-v1.9.6.apk
+          files: scanguard-seeker-v1.9.7.apk
