@@ -58,20 +58,20 @@ jobs:
 
       - name: Rename signed APK
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.9.8.apk
-          ls -lh scanguard-seeker-v1.9.8.apk
+          cp android/app/build/outputs/apk/release/app-release.apk scanguard-seeker-v1.9.9.apk
+          ls -lh scanguard-seeker-v1.9.9.apk
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: scanguard-seeker-v1.9.8-apk
-          path: scanguard-seeker-v1.9.8.apk
+          name: scanguard-seeker-v1.9.9-apk
+          path: scanguard-seeker-v1.9.9.apk
 
-      - name: Publish APK to GitHub Release (v1.9.8)
+      - name: Publish APK to GitHub Release (v1.9.9)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.9.8
-          name: ScanGuard Mobile v1.9.8 (Liquid-glass polish)
+          tag_name: v1.9.9
+          name: ScanGuard Mobile v1.9.9 (Liquid-glass polish)
           body: |
             Installable native Android APK for **ScanGuard** (Long Tail: Seeker Mobile Apps with CoinGecko Data).
             - **Wallet and Alerts open during startup and while a scan is loading.** The native Dock receives touches over the token cards and trending rows behind it.
@@ -80,4 +80,4 @@ jobs:
             - Frameless Wallet controls use local AGSL magnification. The three pages crossfade in 160 ms. Live camera AGSL and five-language localization remain available.
             - CoinGecko requests use the server-side proxy. The APK contains no CoinGecko API key.
             - Data by CoinGecko API
-          files: scanguard-seeker-v1.9.8.apk
+          files: scanguard-seeker-v1.9.9.apk

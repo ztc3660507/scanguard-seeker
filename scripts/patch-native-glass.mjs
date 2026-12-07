@@ -1955,12 +1955,145 @@ const lightSegmentEdits = [
   ],
 ]
 
+const dockBlendEdits = new Map([
+  [
+    glassTabs,
+    [
+      [
+        `  private val lightSegmentGliding: Boolean get() =
+    usesLightSegmentFill && abs(value.value - value.target) > 0.025f`,
+        `  private val keepsLensDuringGlide: Boolean get() = !frameless || usesLightSegmentFill
+  private val lensGliding: Boolean get() =
+    keepsLensDuringGlide && abs(value.value - value.target) > 0.025f
+
+  private fun dockRestingFill(): Int =
+    if (theme == GlassTheme.LIGHT) lightSegmentFill(0f) else 0x24FFFFFF`,
+      ],
+      [
+        `      if (usesLightSegmentFill) {
+        press()
+        tapRecoilPending = true`,
+        `      if (keepsLensDuringGlide) {
+        press()
+        tapRecoilPending = true`,
+      ],
+      [
+        '    if (tapRecoilPending && scaleXSpring.value >= minimumTapScale && !lightSegmentGliding) release()',
+        '    if (tapRecoilPending && scaleXSpring.value >= minimumTapScale && !lensGliding) release()',
+      ],
+      [
+        '    if (showPress && (scaleXSpring.value < minimumTapScale || lightSegmentGliding)) {',
+        '    if (showPress && (scaleXSpring.value < minimumTapScale || lensGliding)) {',
+      ],
+      [
+        `        usesLightSegmentFill -> lightSegmentFill(progress)
+        theme == GlassTheme.LIGHT -> 0xD9FFFFFF.toInt()
+        else -> 0x29FFFFFF`,
+        `        !frameless -> dockRestingFill()
+        usesLightSegmentFill -> lightSegmentFill(progress)
+        else -> 0x29FFFFFF`,
+      ],
+      [
+        `    val useLens = progress > 0.01f && canvas.isHardwareAccelerated &&
+      Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    val capturesLens = useLens && (frameless || !BackdropApi.hasRenderNodeSetter)
+    val under: ((Canvas) -> Unit)? = if (capturesLens) {
+      { recording ->
+        if (!frameless) frost.draw(recording, dropletRect, effectiveBlur * density)
+        // Inline controls sample only their own labels, while the lens is animating.
+        drawAccentCopy(recording, cx, cy, progress, clipped = false)
+      }
+    } else null
+    val lensDrawn = droplet.draw(
+      canvas, cx, cy, w, h, progress, sx, sy, under,
+      crystal = true, localLens = frameless, dark = theme != GlassTheme.LIGHT,
+      platformBlurPx = if (frameless) 0f else effectiveBlur * density,
+    )
+    if (!lensDrawn) drawAccentCopy(canvas, cx, cy, progress, clipped = true)
+    if (!frameless) {`,
+        `    val canRenderLens = canvas.isHardwareAccelerated && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+    val dark = theme != GlassTheme.LIGHT
+    if (frameless) {
+      // Inline controls sample only their own labels, while the lens is animating.
+      val under: ((Canvas) -> Unit)? = if (canRenderLens && progress > 0.01f) {
+        { recording -> drawAccentCopy(recording, cx, cy, progress, clipped = false) }
+      } else null
+      val lensDrawn = droplet.draw(
+        canvas, cx, cy, w, h, progress, sx, sy, under,
+        crystal = true, localLens = true, dark = dark,
+      )
+      if (!lensDrawn) drawAccentCopy(canvas, cx, cy, progress, clipped = true)
+    } else {
+      // The fully drawn resting capsule sits over the Dock's live glass track. Blending the
+      // entire lens over it makes its visible weight (1 - progress), including the gray fill.
+      dropletFillPaint.color = dockRestingFill()
+      canvas.drawRoundRect(dropletRect, r, r, dropletFillPaint)
+      drawAccentCopy(canvas, cx, cy, progress, clipped = true)
+      if (canRenderLens && progress > 0f && sourceBackdrop.source != null) {
+        droplet.drawBlendedLens(canvas, cx, cy, w, h, progress, sx, sy, dark) { recording ->
+          frost.draw(recording, dropletRect, effectiveBlur * density)
+          drawAccentCopy(recording, cx, cy, progress, clipped = false)
+        }
+      }`,
+      ],
+    ],
+  ],
+  [
+    `${glass}/GlassThumb.kt`,
+    [
+      [
+        `    return lensDrawn
+  }
+
+  private fun place(node: RenderNode,`,
+        `    return lensDrawn
+  }
+
+  /** Draws the complete capture as an overlay, including the input that the AGSL lens bends. */
+  fun drawBlendedLens(
+    canvas: Canvas, cx: Float, cy: Float, w: Float, h: Float,
+    progress: Float, sx: Float, sy: Float, dark: Boolean, under: (Canvas) -> Unit,
+  ) {
+    val iw = w.roundToInt().coerceAtLeast(1)
+    val ih = h.roundToInt().coerceAtLeast(1)
+    drawLens(canvas, cx, cy, w, h, iw, ih, 1f, sx, sy, under, true, false, dark, progress.coerceIn(0f, 1f))
+  }
+
+  private fun place(node: RenderNode,`,
+      ],
+      [
+        `    crystal: Boolean, localLens: Boolean, dark: Boolean,
+  ): Boolean {
+    val lens = lensNode ?: return false`,
+        `    crystal: Boolean, localLens: Boolean, dark: Boolean, alpha: Float = 1f,
+  ): Boolean {
+    val lens = lensNode ?: return false`,
+      ],
+      [
+        `    lens.setRenderEffect(effect)
+    canvas.drawRenderNode(lens)`,
+        `    lens.setRenderEffect(effect)
+    lens.alpha = alpha
+    canvas.drawRenderNode(lens)`,
+      ],
+    ],
+  ],
+])
+
 function planPatch([path, edits]) {
   const file = new URL(`../node_modules/${path}`, import.meta.url)
   const original = readFileSync(file, 'utf8')
   const normalized = original.replaceAll('\r\n', '\n')
   // Upgrade the bridge in installations already patched by v1.9.1.
   let content = path === glassModule ? normalized.replace(previousThemeSnapshotBridge, themeSnapshotBridge) : normalized
+  const blend = dockBlendEdits.get(path)
+  if (blend?.every(([, after]) => content.includes(after))) {
+    content = applyEdits(
+      path,
+      content,
+      blend.map(([before, after]) => [after, before]),
+    )
+  }
   if (path === glassTabs && content.includes('  private fun lightSegmentFill(')) {
     // Validate earlier patch anchors against their previous form before reapplying the tint.
     content = applyEdits(
@@ -1979,6 +2112,7 @@ function planPatch([path, edits]) {
   }
   if (polish) content = applyEdits(path, content, polish)
   if (path === glassTabs) content = applyEdits(path, content, lightSegmentEdits)
+  if (blend) content = applyEdits(path, content, blend)
   return {
     path,
     file,
