@@ -1889,12 +1889,86 @@ import android.view.MotionEvent`,
   ],
 ])
 
+const lightSegmentEdits = [
+  [
+    `  private val droplet = GlassThumb(
+    density = resources.displayMetrics.density,
+    fill = { p ->
+      val rest = if (frameless) {
+        if (theme == GlassTheme.LIGHT) 0.85f else 0.16f
+      } else {
+        if (theme == GlassTheme.LIGHT) 0.06f else 0.14f
+      }
+      val alpha = (255 * rest * (1f - p)).roundToInt()
+      (alpha shl 24) or 0xFFFFFF
+    },`,
+    `  private val usesLightSegmentFill: Boolean get() = frameless && theme == GlassTheme.LIGHT
+  private val lightSegmentGliding: Boolean get() =
+    usesLightSegmentFill && abs(value.value - value.target) > 0.025f
+
+  private fun lightSegmentFill(progress: Float): Int =
+    ((26 * (1f - progress.coerceIn(0f, 1f))).roundToInt() shl 24) or 0x0F172A
+
+  private val droplet = GlassThumb(
+    density = resources.displayMetrics.density,
+    fill = { p ->
+      if (usesLightSegmentFill) {
+        lightSegmentFill(p)
+      } else {
+        val rest = if (frameless) 0.16f else if (theme == GlassTheme.LIGHT) 0.06f else 0.14f
+        val alpha = (255 * rest * (1f - p)).roundToInt()
+        (alpha shl 24) or 0xFFFFFF
+      }
+    },`,
+  ],
+  [
+    '    if (width == 0 || !isAttachedToWindow) snapToSelection() else moveToValue(target.toFloat())',
+    `    if (width == 0 || !isAttachedToWindow) {
+      snapToSelection()
+    } else {
+      moveToValue(target.toFloat())
+      if (usesLightSegmentFill) {
+        press()
+        tapRecoilPending = true
+      }
+    }`,
+  ],
+  [
+    '    if (tapRecoilPending && scaleXSpring.value >= minimumTapScale) release()',
+    '    if (tapRecoilPending && scaleXSpring.value >= minimumTapScale && !lightSegmentGliding) release()',
+  ],
+  [
+    '    if (showPress && scaleXSpring.value < minimumTapScale) tapRecoilPending = true else release()',
+    `    if (showPress && (scaleXSpring.value < minimumTapScale || lightSegmentGliding)) {
+      tapRecoilPending = true
+    } else {
+      release()
+    }`,
+  ],
+  [
+    '      dropletFillPaint.color = if (theme == GlassTheme.LIGHT) 0xD9FFFFFF.toInt() else 0x29FFFFFF',
+    `      dropletFillPaint.color = when {
+        usesLightSegmentFill -> lightSegmentFill(progress)
+        theme == GlassTheme.LIGHT -> 0xD9FFFFFF.toInt()
+        else -> 0x29FFFFFF
+      }`,
+  ],
+]
+
 function planPatch([path, edits]) {
   const file = new URL(`../node_modules/${path}`, import.meta.url)
   const original = readFileSync(file, 'utf8')
   const normalized = original.replaceAll('\r\n', '\n')
   // Upgrade the bridge in installations already patched by v1.9.1.
   let content = path === glassModule ? normalized.replace(previousThemeSnapshotBridge, themeSnapshotBridge) : normalized
+  if (path === glassTabs && content.includes('  private fun lightSegmentFill(')) {
+    // Validate earlier patch anchors against their previous form before reapplying the tint.
+    content = applyEdits(
+      path,
+      content,
+      lightSegmentEdits.map(([before, after]) => [after, before]),
+    )
+  }
   const dockEdits = path === glassTabs ? edits.map(([before, after]) => [before, restoreDockTapMotion(after)]) : edits
   if (path === glassTabs && content.includes('  private fun finishGesture() {')) content = restoreDockTapMotion(content)
   const polish = polishEdits.get(path)
@@ -1904,6 +1978,7 @@ function planPatch([path, edits]) {
     if (path === glassView) content = applyEdits(path, content, [glassTouchTargetEdit])
   }
   if (polish) content = applyEdits(path, content, polish)
+  if (path === glassTabs) content = applyEdits(path, content, lightSegmentEdits)
   return {
     path,
     file,
